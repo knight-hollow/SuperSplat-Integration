@@ -33,6 +33,7 @@ import { registerTrackManagerEvents } from './track-manager';
 import { registerTransformHandlerEvents } from './transform-handler';
 import { EditorUI } from './ui/editor';
 import { localizeInit } from './ui/localization';
+import { registerVpccSequenceEvents } from './vpcc/vpcc-sequence';
 import { prewarmVpccWasm } from './vpcc/wasm-decoder';
 
 declare global {
@@ -241,6 +242,7 @@ const main = async () => {
     registerSelectionEvents(events, scene);
     registerDocEvents(scene, events);
     registerRenderEvents(scene, events);
+    registerVpccSequenceEvents(events, scene, scene.assetLoader);
     initFileHandler(scene, events, editorUI.appContainer.dom);
 
     // load async models

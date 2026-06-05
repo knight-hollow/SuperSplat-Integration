@@ -12,7 +12,15 @@
 
 import { buildGSplatDataFromBundle, parseVpccDecodedPly, type VpccDecodedBundle } from './attribute-map';
 import type { VpccImportFile } from './types';
-import { createVpccWorkerUrl, type WorkerRequest, type WorkerResponse, type WorkerReadySignal, type WorkerOptions } from './wasm-decoder-worker';
+import {
+    createVpccWorkerUrl,
+    type WorkerDirectPayload,
+    type WorkerRequest,
+    type WorkerResponse,
+    type WorkerReadySignal,
+    type WorkerOptions,
+    type WorkerSequenceFramePayload
+} from './wasm-decoder-worker';
 
 
 type VpccWasmModule = {
@@ -46,6 +54,57 @@ const readOpts = (): WorkerOptions => ({
 const isWorkerDisabled = () => (window as any).VPCC_WASM_NO_WORKER === true;
 
 const timingEnabled = () => (window as any).VPCC_WASM_TIMING === true;
+
+const directPayloadToGSplatData = (payload: WorkerDirectPayload) => {
+    const bundle: VpccDecodedBundle = {
+        numSplats: payload.numSplats,
+        shDegree: payload.shDegree,
+        propertyOrder: payload.propertyOrder,
+        attrs: payload.attrs,
+        byIndex: () => undefined
+    };
+    return buildGSplatDataFromBundle(bundle);
+};
+
+const shDegreeFromOrder = (order: string[]): 0 | 1 | 2 | 3 => {
+    let shRest = 0;
+    for (const n of order) if (n.startsWith('f_rest_')) shRest++;
+    if (shRest >= 45) return 3;
+    if (shRest >= 24) return 2;
+    if (shRest >= 9) return 1;
+    return 0;
+};
+
+const copyFramePayloadFromModule = (module: VpccWasmModule, frameIndex: number): WorkerSequenceFramePayload => {
+    const numSplats = module.ccall('vpcc_get_frame_splat_count', 'number', ['number'], [frameIndex]) as number;
+    const propCount = module.ccall('vpcc_get_frame_property_count', 'number', ['number'], [frameIndex]) as number;
+    if (numSplats <= 0 || propCount <= 0) {
+        throw new Error(`VPCC multiframe decoder produced empty frame ${frameIndex} (splats=${numSplats}, props=${propCount})`);
+    }
+
+    const heap = module.HEAPF32 as Float32Array;
+    const order: string[] = new Array(propCount);
+    const attrs: Record<string, Float32Array> = {};
+    for (let i = 0; i < propCount; i++) {
+        const name = module.ccall('vpcc_get_frame_property_name', 'string', ['number', 'number'], [frameIndex, i]) as string;
+        const ptrSigned = module.ccall('vpcc_get_frame_property_ptr', 'number', ['number', 'number'], [frameIndex, i]) as number;
+        const ptr = ptrSigned >>> 0;
+        if (!name || ptr === 0) {
+            throw new Error(`VPCC multiframe decoder missing frame ${frameIndex} property ${i}`);
+        }
+        const view = new Float32Array(heap.buffer, ptr, numSplats);
+        attrs[name] = view.slice();
+        order[i] = name;
+    }
+
+    return {
+        frameIndex,
+        numSplats,
+        shDegree: shDegreeFromOrder(order),
+        propertyOrder: order,
+        attrs
+    };
+};
 
 // ---------------------------------------------------------------------------
 // Worker 客户端
@@ -281,7 +340,8 @@ const decodeOnMainThread = async (file: File): Promise<VpccImportFile> => {
             const heap = module.HEAPF32 as Float32Array;
             for (let i = 0; i < propCount; i++) {
                 const name = module.ccall('vpcc_get_property_name', 'string', ['number'], [i]) as string;
-                const ptr = module.ccall('vpcc_get_property_ptr', 'number', ['number'], [i]) as number;
+                const ptrSigned = module.ccall('vpcc_get_property_ptr', 'number', ['number'], [i]) as number;
+                const ptr = ptrSigned >>> 0;
                 if (!name || ptr === 0) {
                     throw new Error(`VPCC direct decoder missing property at index ${i}`);
                 }
@@ -527,6 +587,169 @@ const decodeOnWorker = async (file: File, client: WorkerClient): Promise<VpccImp
     }
 };
 
+const decodeSequenceOnWorker = async (file: File, client: WorkerClient): Promise<VpccImportFile> => {
+    const tTotalStart = performance.now();
+    const tReadStart = performance.now();
+    const inputBuffer = await file.arrayBuffer();
+    const inputReadMs = performance.now() - tReadStart;
+    const opts = readOpts();
+    let reply: Extract<WorkerResponse, { ok: true }> | null = null;
+
+    try {
+        const req: WorkerRequest = {
+            token: 0,
+            type: 'decodeSequence',
+            inputBuffer,
+            filename: file.name,
+            options: opts
+        };
+
+        reply = await client.post(req, [inputBuffer]);
+        if (!reply.sequenceFrames || reply.sequenceFrames.length === 0) {
+            throw new Error('VPCC multiframe decoder returned no sequence frames');
+        }
+
+        const frames = reply.sequenceFrames.map((frame) => directPayloadToGSplatData(frame));
+        console.log('[VPCC][sequence] decoded frames in worker', {
+            file: file.name,
+            frameCount: frames.length,
+            frames: reply.sequenceFrames.map((frame) => ({
+                index: frame.frameIndex,
+                splats: frame.numSplats,
+                props: frame.propertyOrder.length
+            }))
+        });
+
+        if (timingEnabled()) {
+            console.log('[VPCC TIMING][WASM][sequence]', {
+                path: 'worker/multiframe',
+                file: file.name,
+                totalMs: performance.now() - tTotalStart,
+                inputReadMs,
+                worker: reply.timing
+            });
+        }
+
+        return {
+            filename: `${file.name.replace(/\.[^.]+$/, '') || 'sequence'}.decoded.ply`,
+            sequenceFrames: frames,
+            gsplatData: frames[0]
+        };
+    } catch (error) {
+        if (timingEnabled()) {
+            console.log('[VPCC TIMING][WASM][sequence]', {
+                path: 'worker/multiframe',
+                file: file.name,
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+                totalMs: performance.now() - tTotalStart,
+                inputReadMs,
+                worker: reply?.timing ?? null
+            });
+        }
+        throw error;
+    }
+};
+
+const decodeSequenceOnMainThread = async (file: File): Promise<VpccImportFile> => {
+    const tTotalStart = performance.now();
+    const tModuleStart = performance.now();
+    const module = await loadModuleOnMainThread();
+    const moduleLoadMs = performance.now() - tModuleStart;
+
+    const inputName = file.name.replace(/[^\w.\-]+/g, '_');
+    const baseName = inputName.replace(/\.[^.]+$/, '') || 'sequence';
+    const outputName = `${baseName}.decoded.ply`;
+    let fsInPath: string | null = null;
+    let decodeMs = 0;
+    let parseMs = 0;
+    let fsIoMs = 0;
+
+    try {
+        const tInputReadStart = performance.now();
+        const inputBytes = new Uint8Array(await file.arrayBuffer());
+        const inputReadMs = performance.now() - tInputReadStart;
+
+        if (!module.FS || typeof (module as any)._vpcc_decode_multiframe_direct !== 'function' || !module.HEAPF32) {
+            throw new Error('VPCC WASM multiframe direct API is not available');
+        }
+
+        const fs = module.FS;
+        const inPath = `/tmp/vpcc/${inputName}`;
+        fsInPath = inPath;
+
+        const tFsStart = performance.now();
+        fs.mkdirTree('/tmp/vpcc');
+        try {
+            fs.unlink(inPath);
+        } catch (_err) {}
+        fs.writeFile(inPath, inputBytes, { canOwn: true });
+        fsIoMs += performance.now() - tFsStart;
+
+        const tDecodeStart = performance.now();
+        const rc = module.ccall('vpcc_decode_multiframe_direct', 'number', ['string'], [inPath]);
+        decodeMs = performance.now() - tDecodeStart;
+        if (rc !== 0) {
+            const decoderError = module.ccall('vpcc_get_last_error', 'string', [], []) as string;
+            throw new Error(decoderError || `VPCC WASM multiframe decoder failed with code ${rc}`);
+        }
+
+        const tParseStart = performance.now();
+        const frameCount = module.ccall('vpcc_get_frame_count', 'number', [], []) as number;
+        if (frameCount <= 0) {
+            throw new Error(`VPCC WASM multiframe decoder produced no frames (${frameCount})`);
+        }
+
+        const framePayloads: WorkerSequenceFramePayload[] = [];
+        const frames = [];
+        for (let frameIndex = 0; frameIndex < frameCount; frameIndex++) {
+            const payload = copyFramePayloadFromModule(module, frameIndex);
+            framePayloads.push(payload);
+            frames.push(directPayloadToGSplatData(payload));
+        }
+        module.ccall('vpcc_reset_decoded_multiframe', null, [], []);
+        parseMs = performance.now() - tParseStart;
+
+        console.log('[VPCC][sequence] decoded frames on main thread', {
+            file: file.name,
+            frameCount: frames.length,
+            frames: framePayloads.map((frame) => ({
+                index: frame.frameIndex,
+                splats: frame.numSplats,
+                props: frame.propertyOrder.length
+            }))
+        });
+
+        if (timingEnabled()) {
+            console.log('[VPCC TIMING][WASM][sequence]', {
+                path: 'main-thread/multiframe',
+                file: file.name,
+                totalMs: performance.now() - tTotalStart,
+                moduleLoadMs,
+                inputReadMs,
+                fsIoMs,
+                decodeMs,
+                parseMs
+            });
+        }
+
+        return {
+            filename: outputName,
+            sequenceFrames: frames,
+            gsplatData: frames[0]
+        };
+    } finally {
+        if (module.FS && fsInPath) {
+            try {
+                module.FS.unlink(fsInPath);
+            } catch (_err) {}
+        }
+        try {
+            module.ccall('vpcc_reset_decoded_multiframe', null, [], []);
+        } catch (_err) {}
+    }
+};
+
 // ---------------------------------------------------------------------------
 // 对外接口
 // ---------------------------------------------------------------------------
@@ -589,4 +812,20 @@ const decodeVpccWithWasm = async (file: File): Promise<VpccImportFile> => {
     return await decodeOnMainThread(file);
 };
 
-export { decodeVpccWithWasm, prewarmVpccWasm };
+const decodeVpccSequenceWithWasm = async (file: File): Promise<VpccImportFile> => {
+    try {
+        const client = await getWorkerClient();
+        if (client) {
+            try {
+                return await decodeSequenceOnWorker(file, client);
+            } catch (workerErr) {
+                console.warn('[VPCC][sequence][worker] decode failed, falling back to main-thread once:', workerErr);
+            }
+        }
+    } catch (setupErr) {
+        console.warn('[VPCC][sequence][worker] setup failed, using main-thread:', setupErr);
+    }
+    return await decodeSequenceOnMainThread(file);
+};
+
+export { decodeVpccSequenceWithWasm, decodeVpccWithWasm, prewarmVpccWasm };

@@ -9,6 +9,12 @@ type VpccImportFile = {
      * 一旦存在，file-handler 会绕过 splat-transform 的 PLY 二次解析。
      */
     gsplatData?: GSplatData;
+    /**
+     * Decoded dynamic sequence frames. When present, file-handler routes the
+     * result into the VPCC timeline sequence player instead of importing a
+     * single static splat.
+     */
+    sequenceFrames?: GSplatData[];
 };
 
 export type { VpccImportFile };

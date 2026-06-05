@@ -10,7 +10,7 @@ import { serializePly, serializePlyCompressed, SerializeSettings, serializeSog, 
 import { localize } from './ui/localization';
 import { decodeVpccWithLocalService } from './vpcc/local-service-decoder';
 import type { VpccImportFile } from './vpcc/types';
-import { decodeVpccWithWasm } from './vpcc/wasm-decoder';
+import { decodeVpccSequenceWithWasm, decodeVpccWithWasm } from './vpcc/wasm-decoder';
 
 // ts compiler and vscode find this type, but eslint does not
 type FilePickerAcceptType = unknown;
@@ -348,7 +348,7 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
             const allowLocalFallback = (window as any).VPCC_ENABLE_LOCAL_FALLBACK === true;
             const forceLocalFallback = (window as any).VPCC_FORCE_LOCAL_FALLBACK === true;
             const forceWasm = (window as any).VPCC_FORCE_WASM === true;
-            let decodePath: 'wasm' | 'local' | 'wasm->local' | 'forced-local' | 'forced-wasm' = 'wasm';
+            let decodePath: 'wasm' | 'wasm-sequence' | 'local' | 'wasm->local' | 'forced-local' | 'forced-wasm' = 'wasm';
 
             const tDecodeStart = performance.now();
             try {
@@ -358,6 +358,15 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
                 } else if (forceWasm) {
                     decodedFile = await decodeVpccWithWasm(file);
                     decodePath = 'forced-wasm';
+                } else if ((window as any).VPCC_WASM_SEQUENCE !== false) {
+                    try {
+                        decodedFile = await decodeVpccSequenceWithWasm(file);
+                        decodePath = 'wasm-sequence';
+                    } catch (sequenceError) {
+                        console.warn('[VPCC][sequence] multiframe decode failed, falling back to single-frame decode:', sequenceError);
+                        decodedFile = await decodeVpccWithWasm(file);
+                        decodePath = 'wasm';
+                    }
                 } else {
                     decodedFile = await decodeVpccWithWasm(file);
                     decodePath = 'wasm';
@@ -400,6 +409,32 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
             const tImportStart = performance.now();
             let model: Awaited<ReturnType<typeof importSplatModel>> | undefined;
             let importMode: 'direct-gsplat' | 'ply-roundtrip' = 'ply-roundtrip';
+
+            if (decodedFile.sequenceFrames && decodedFile.sequenceFrames.length > 0) {
+                console.log('[VPCC][sequence] installing decoded frames', {
+                    file: file.name,
+                    frameCount: decodedFile.sequenceFrames.length,
+                    frames: decodedFile.sequenceFrames.map((frame, index) => ({
+                        index,
+                        splats: frame.numSplats
+                    }))
+                });
+                events.fire('vpccsequence.setFrames', {
+                    frames: decodedFile.sequenceFrames,
+                    filename: file.name
+                });
+                const tImportEnd = performance.now();
+                console.log('[VPCC TIMING][FLOW]', {
+                    file: file.name,
+                    decodePath,
+                    importMode: 'sequence-gsplat',
+                    frameCount: decodedFile.sequenceFrames.length,
+                    decodeMs: tDecodeEnd - tDecodeStart,
+                    importMs: tImportEnd - tImportStart,
+                    totalMs: tImportEnd - tFlowStart
+                });
+                return undefined;
+            }
 
             if (decodedFile.gsplatData) {
                 // 直连渲染：跳过 splat-transform PLY 二次解析，直接把解码侧构造好的
