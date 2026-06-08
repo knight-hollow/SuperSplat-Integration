@@ -34,6 +34,57 @@ To initialize a local development environment for SuperSplat, ensure you have [N
 
 When changes to the source are detected, SuperSplat is rebuilt automatically. Simply refresh your browser to see your changes.
 
+## VPCC Multi-Frame Sequence Decoder
+
+This branch includes the dynamic VPCC sequence decoder path for loading a `sequence.bin` file and switching decoded frames through the SuperSplat timeline.
+
+Install dependencies:
+
+```sh
+npm install
+```
+
+Run the VPCC development server:
+
+```sh
+npm run develop:vpcc
+```
+
+If you only need the SuperSplat app server and already have the VPCC artifacts in `static/lib/vpcc`, this command is also available:
+
+```sh
+npm run develop:vpcc:wasm
+```
+
+Open:
+
+```text
+http://localhost:3000/
+```
+
+Load a VPCC `sequence.bin` manually through the SuperSplat file picker or drag-and-drop flow. The sample `sequence.bin` files are not included in this repository and must be provided separately.
+
+The required WASM artifacts are committed directly in the repository:
+
+```text
+static/lib/vpcc/pcc-app-decoder-wasm.js    113,757 bytes
+static/lib/vpcc/pcc-app-decoder-wasm.wasm  1,879,596 bytes
+```
+
+The JavaScript artifact must expose the multi-frame decoder exports:
+
+```text
+vpcc_decode_multiframe_direct
+vpcc_get_frame_count
+vpcc_get_frame_splat_count
+vpcc_get_frame_property_count
+vpcc_get_frame_property_name
+vpcc_get_frame_property_ptr
+vpcc_reset_decoded_multiframe
+```
+
+If the browser appears to load an older decoder, clear the site cache and service worker state before testing again. In Edge or Chrome, use DevTools -> Application -> Clear storage -> Clear site data, unregister any service worker for the site if present, enable Disable cache in the Network tab, then hard refresh with Ctrl+Shift+R.
+
 ## 
 
 
