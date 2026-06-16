@@ -8,6 +8,11 @@ import { Scene } from './scene';
 import { Splat } from './splat';
 import { serializePly, serializePlyCompressed, SerializeSettings, serializeSog, serializeSplat, serializeViewer, SogSettings, ViewerExportSettings } from './splat-serialize';
 import { localize } from './ui/localization';
+import {
+    disposeActiveGs4UploadedSequence,
+    isGs4UploadedSequenceFileHandlerEnabled,
+    tryLoadGs4UploadedSequenceFile
+} from './vpcc/gs4-file-handler-loader';
 import { decodeVpccWithLocalService } from './vpcc/local-service-decoder';
 import type { VpccImportFile } from './vpcc/types';
 import { decodeVpccSequenceWithWasm, decodeVpccWithWasm } from './vpcc/wasm-decoder';
@@ -477,7 +482,13 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
     const importFiles = async (files: ImportFile[], animationFrame = false) => {
         const filenames = files.map(f => f.filename.toLowerCase());
 
-        const result = [];
+        const result: Awaited<ReturnType<typeof importSplatModel>>[] = [];
+
+        // Any new import tears down a previously installed default-off GS4
+        // file-handler sequence (controller/cache/provider/scene splat).
+        if (isGs4UploadedSequenceFileHandlerEnabled()) {
+            disposeActiveGs4UploadedSequence();
+        }
 
         if (isPlySequence(filenames)) {
             // handle ply sequence
@@ -491,6 +502,24 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
             const contents = sourceFile.contents ?? new File([await (await fetch(sourceFile.url!)).blob()], sourceFile.filename, {
                 type: 'application/octet-stream'
             });
+
+            // Default-off GS4 uploaded-sequence file-handler. Probe first; only
+            // takes over when the parser confirms a renderable GS4 sequence.
+            // Otherwise fall through to the existing VPCC decode path.
+            if (isGs4UploadedSequenceFileHandlerEnabled()) {
+                try {
+                    const gs4 = await tryLoadGs4UploadedSequenceFile(scene, events, contents);
+                    if (gs4.handled) {
+                        return result;
+                    }
+                    console.warn('[GS4 file-handler] not taken over, falling back to VPCC decode', {
+                        filename: contents.name, parserOk: gs4.parserOk, error: gs4.error
+                    });
+                } catch (gs4Error) {
+                    console.warn('[GS4 file-handler] probe threw, falling back to VPCC decode', gs4Error);
+                }
+            }
+
             result.push(await decodeVpccFile(contents));
         } else {
             // check for unrecognized file types
@@ -528,6 +557,18 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
     events.function('import', (files: ImportFile[], animationFrame = false) => {
         return importFiles(files, animationFrame);
     });
+
+    // Default-off test hook: drives the REAL file-handler import pipeline with a
+    // file fetched from a URL (mirrors what a drag-drop / file-picker provides).
+    // Only registered when the GS4 file-handler feature flag is enabled.
+    if (isGs4UploadedSequenceFileHandlerEnabled()) {
+        (window as any).__gs4FileHandlerImportFile = async (url: string, filename: string) => {
+            const bytes = await (await fetch(url)).arrayBuffer();
+            const file = new File([bytes], filename, { type: 'application/octet-stream' });
+            await importFiles([{ filename, contents: file }]);
+            return true;
+        };
+    }
 
     // create a file selector element as fallback when showOpenFilePicker isn't available
     let fileSelector: HTMLInputElement;

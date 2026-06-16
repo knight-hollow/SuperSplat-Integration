@@ -3,6 +3,7 @@ dist
 .vpcc-jobs
 .DS_Store
 .npmrc
+.npm-cache/
 .vscode
 .cursor
 .idea

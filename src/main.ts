@@ -33,6 +33,12 @@ import { registerTrackManagerEvents } from './track-manager';
 import { registerTransformHandlerEvents } from './transform-handler';
 import { EditorUI } from './ui/editor';
 import { localizeInit } from './ui/localization';
+import { runGs4DecodeProbe } from './vpcc/gs4-decode-probe';
+import { runGs4DirectPropsSmoke, runGs4DirectPropsValidate, runGs4FrameSwitchTest, runGs4LiveSmokeTest, runGs4TimelineSmokeTest } from './vpcc/gs4-live-smoke';
+import { runGs4SequenceController } from './vpcc/gs4-sequence-controller';
+import { runGs4StaticSmokeTest } from './vpcc/gs4-static-smoke';
+import { runGs4UploadedSequenceControllerSmoke } from './vpcc/gs4-uploaded-sequence-controller-smoke';
+import { runGs4UploadedSequenceParserSmoke } from './vpcc/gs4-uploaded-sequence-smoke';
 import { registerVpccSequenceEvents } from './vpcc/vpcc-sequence';
 import { prewarmVpccWasm } from './vpcc/wasm-decoder';
 
@@ -247,6 +253,17 @@ const main = async () => {
 
     // load async models
     scene.start();
+
+    await runGs4DecodeProbe();
+    await runGs4StaticSmokeTest(scene, events);
+    await runGs4LiveSmokeTest(scene, events);
+    await runGs4TimelineSmokeTest(scene, events);
+    await runGs4FrameSwitchTest(scene, events);
+    await runGs4DirectPropsValidate(scene, events);
+    await runGs4DirectPropsSmoke(scene, events);
+    await runGs4SequenceController(scene, events);
+    await runGs4UploadedSequenceParserSmoke();
+    await runGs4UploadedSequenceControllerSmoke(scene, events);
 
     // 方案 C：应用 idle 阶段预热 VPCC WASM（Worker + 模块加载），
     // 首次导入 .bin 时可省掉 moduleLoadMs。

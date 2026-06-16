@@ -30,6 +30,28 @@ const sendText = (response, statusCode, message) => {
     response.end(message);
 };
 
+const streamFile = async (response, filePath, contentType, missingLabel) => {
+    if (!filePath || !fs.existsSync(filePath)) {
+        sendJson(response, 404, {
+            error: `${missingLabel} not found at '${filePath || '(unset)'}'`
+        });
+        return;
+    }
+
+    const stat = await fsp.stat(filePath);
+    response.writeHead(200, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+        'Cache-Control': 'no-store',
+        'Content-Type': contentType,
+        'Content-Length': stat.size,
+        'X-VPCC-Source-Path': filePath
+    });
+    fs.createReadStream(filePath).pipe(response);
+};
+
 const safeBasename = (filename) => {
     const base = path.basename(filename || 'upload.bin').replace(/[^\w.\-]+/g, '_');
     return base.length > 0 ? base : 'upload.bin';
@@ -320,6 +342,31 @@ const handleLogRequest = async (response, pathname) => {
     fs.createReadStream(logPath).pipe(response);
 };
 
+const handleGs4StaticGof0Request = async (response) => {
+    await streamFile(response, config.gs4StaticGof0Path, 'application/octet-stream', 'GS4 GOF0 static fixture');
+};
+
+const handleGs4LiveAssetRequest = async (response, pathname) => {
+    const live = config.gs4Live;
+    const routes = {
+        '/api/vpcc/gs4-live/sequence': [live.sequencePath, 'application/octet-stream', 'GS4 sequence metadata'],
+        '/api/vpcc/gs4-live/reference': [live.referencePath, 'application/octet-stream', 'GS4 GOF0 reference reconstruction'],
+        '/api/vpcc/gs4-live/geometry-gof-0': [live.geometryGof0Path, 'video/H265', 'GS4 GOF0 geometry segment'],
+        '/api/vpcc/gs4-live/packed-0-gof-0': [live.packed0Gof0Path, 'video/H265', 'GS4 GOF0 packed_0 segment'],
+        '/api/vpcc/gs4-live/packed-1-gof-0': [live.packed1Gof0Path, 'video/H265', 'GS4 GOF0 packed_1 segment'],
+        '/api/vpcc/gs4-wasm-js': [live.wasmJsPath, 'text/javascript; charset=utf-8', 'GS4 reconstruction WASM JavaScript'],
+        '/api/vpcc/gs4-wasm-wasm': [live.wasmWasmPath, 'application/wasm', 'GS4 reconstruction WASM binary']
+    };
+    const route = routes[pathname];
+    if (!route) {
+        sendJson(response, 404, {
+            error: 'GS4 live asset route not found'
+        });
+        return;
+    }
+    await streamFile(response, route[0], route[1], route[2]);
+};
+
 const server = http.createServer(async (request, response) => {
     if (!request.url) {
         sendJson(response, 400, {
@@ -342,8 +389,40 @@ const server = http.createServer(async (request, response) => {
                 ok: true,
                 decoderPath: config.decoderPath,
                 decoderExists: fs.existsSync(config.decoderPath),
-                jobsDir: config.jobsDir
+                jobsDir: config.jobsDir,
+                gs4StaticGof0Path: config.gs4StaticGof0Path,
+                gs4StaticGof0Exists: fs.existsSync(config.gs4StaticGof0Path),
+                gs4Live: {
+                    sequencePath: config.gs4Live.sequencePath,
+                    sequenceExists: fs.existsSync(config.gs4Live.sequencePath),
+                    referencePath: config.gs4Live.referencePath,
+                    referenceExists: fs.existsSync(config.gs4Live.referencePath),
+                    geometryGof0Path: config.gs4Live.geometryGof0Path,
+                    geometryGof0Exists: fs.existsSync(config.gs4Live.geometryGof0Path),
+                    packed0Gof0Path: config.gs4Live.packed0Gof0Path,
+                    packed0Gof0Exists: fs.existsSync(config.gs4Live.packed0Gof0Path),
+                    packed1Gof0Path: config.gs4Live.packed1Gof0Path,
+                    packed1Gof0Exists: fs.existsSync(config.gs4Live.packed1Gof0Path),
+                    wasmJsPath: config.gs4Live.wasmJsPath,
+                    wasmJsExists: fs.existsSync(config.gs4Live.wasmJsPath),
+                    wasmWasmPath: config.gs4Live.wasmWasmPath,
+                    wasmWasmExists: fs.existsSync(config.gs4Live.wasmWasmPath)
+                }
             });
+            return;
+        }
+
+        if (request.method === 'GET' && requestUrl.pathname === '/api/vpcc/gs4-static-gof0') {
+            await handleGs4StaticGof0Request(response);
+            return;
+        }
+
+        if (request.method === 'GET' && (
+            requestUrl.pathname.startsWith('/api/vpcc/gs4-live/') ||
+            requestUrl.pathname === '/api/vpcc/gs4-wasm-js' ||
+            requestUrl.pathname === '/api/vpcc/gs4-wasm-wasm'
+        )) {
+            await handleGs4LiveAssetRequest(response, requestUrl.pathname);
             return;
         }
 
