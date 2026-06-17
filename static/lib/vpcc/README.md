@@ -1,18 +1,32 @@
 # VPCC WASM Artifacts
 
-This directory is intended to contain the browser-loadable VPCC decoder artifacts:
+This directory contains browser-loadable WASM artifacts served at
+`/static/lib/vpcc/...` (rollup copies `static/lib` → `dist/static/lib`).
+
+## Soft-decode (existing)
 
 - `pcc-app-decoder-wasm.js`
 - `pcc-app-decoder-wasm.wasm`
 
-For a standalone `supersplat` repository that should run on another machine without rebuilding TMC2, these two files should be committed to the repository.
+Built via `npm run build:vpcc:wasm` from the TMC2 tree.
 
-They are produced by running:
+## GS4 hard-decode (uploaded sequence + file-handler)
+
+- `gs4-reconstruction-wasm.js` / `.wasm` — GS4 reconstruction
+- `vpcc-sequence-parser-wasm.js` / `.wasm` — in-browser `sequence.bin` parser
+
+Copy from TMC2 `bin/` into this folder:
 
 ```powershell
-npm run build:vpcc:wasm
+npm run sync:gs4-wasm
 ```
 
-from the `supersplat` directory after installing Emscripten.
+Then start dev (sync + watch + serve):
 
-The frontend loads these artifacts for browser-side VPCC decoding. If they are missing, browser-side decode will not work unless you rebuild them or explicitly enable and configure the optional local fallback path.
+```powershell
+npm run gs4:dev:fresh
+```
+
+Open `http://localhost:3000/?gs4EnableUploadedSequenceFileHandler=1` and import
+`sequence.bin`. No separate WASM server or long URL params required unless you
+override with `wasmJsUrl` / `parserWasmJsUrl` query params.

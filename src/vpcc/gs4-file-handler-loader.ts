@@ -15,6 +15,7 @@
 // does not use offline `.hevc` segments, hardcoded regions, or native maps.
 
 import { UploadedGs4FrameSource } from './gs4-frame-source';
+import { resolveGs4WasmUrls, type Gs4WasmUrls } from './gs4-wasm-urls';
 import { createGs4SequenceController, type Gs4SequenceControllerHandle } from './gs4-sequence-controller';
 import type { Gs4OutputMode } from './gs4-live-smoke';
 import type { ShMode } from './gs4-static-smoke';
@@ -22,7 +23,6 @@ import { VpccUploadedSequenceProvider } from './vpcc-uploaded-sequence-provider'
 import type { Events } from '../events';
 import type { Scene } from '../scene';
 
-const DEFAULT_API_ROOT = 'http://127.0.0.1:3001/api/vpcc';
 const REQUIRED_STREAMS = ['geometry', 'packed_0', 'packed_1'] as const;
 
 export type Gs4FileHandlerResult = {
@@ -44,6 +44,7 @@ export type Gs4FileHandlerResult = {
     usedStaticSegmentUrls: false;
     usedHardcodedRegions: false;
     parseTimingMs: number;
+    resolvedWasmUrls?: Gs4WasmUrls;
     error?: string;
 };
 
@@ -83,12 +84,13 @@ export const disposeActiveGs4UploadedSequence = (): void => {
 
 const resolveUrls = () => {
     const params = new URLSearchParams(window.location.search);
-    const apiRoot = params.get('gs4ApiRoot') || DEFAULT_API_ROOT;
+    const wasm = resolveGs4WasmUrls(params);
     return {
-        parserWasmJsUrl: params.get('parserWasmJsUrl') || `${apiRoot}/vpcc-parser-wasm-js`,
-        parserWasmWasmUrl: params.get('parserWasmWasmUrl') || `${apiRoot}/vpcc-parser-wasm-wasm`,
-        gs4WasmJsUrl: params.get('wasmJsUrl') || `${apiRoot}/gs4-wasm-js`,
-        gs4WasmWasmUrl: params.get('wasmWasmUrl') || `${apiRoot}/gs4-wasm-wasm`,
+        parserWasmJsUrl: wasm.parserWasmJsUrl,
+        parserWasmWasmUrl: wasm.parserWasmWasmUrl,
+        gs4WasmJsUrl: wasm.wasmJsUrl,
+        gs4WasmWasmUrl: wasm.wasmWasmUrl,
+        resolvedWasmUrls: wasm,
         shMode: (params.get('gs4ShMode') === 'as-emitted' ? 'as-emitted' : 'channel-major') as ShMode,
         // directProps is the default ONLY for this file-handler path; the global
         // loadGs4LiveFrame default is unchanged.
@@ -189,6 +191,7 @@ export const tryLoadGs4UploadedSequenceFile = async (
         // The frame source now owns the provider's lifetime (released on dispose).
         providerOwned = false;
         result.sourceLabel = frameSource.sourceLabel;
+        result.resolvedWasmUrls = cfg.resolvedWasmUrls;
 
         activeController = createGs4SequenceController(scene, events, {
             frameSource,

@@ -1,22 +1,21 @@
 import { createServer } from "node:http";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import { spawn } from "node:child_process";
+import { spawn, execSync } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
 
 // Default-off PRODUCTION FILE-HANDLER uploaded-sequence smoke runner.
 //
-// Serves dist + sequence.bin + the reconstruction/parser WASM (NO static .hevc
-// segments, NO native reference), opens SuperSplat with
-// ?gs4EnableUploadedSequenceFileHandler=1, and drives the REAL file-handler
-// import pipeline (window.__gs4FileHandlerImportFile -> events 'import' ->
-// importFiles -> tryLoadGs4UploadedSequenceFile). Then drives the real timeline
-// 0/1/2/1 and validates render + cache.
+// Serves dist (including same-origin static WASM under /static/lib/vpcc/) +
+// sequence.bin for the import hook only. Does NOT expose WASM via /api/vpcc
+// routes and does NOT pass wasmJsUrl/parserWasmJsUrl query overrides — validates
+// the static-default WASM path used by manual `gs4:dev:fresh` testing.
 
 const workspaceRoot = "D:\\Internship\\VPCC";
 const supersplatRoot = path.join(workspaceRoot, "SuperSplat-Integration");
 const distDir = path.join(supersplatRoot, "dist");
+const staticVpccDir = path.join(distDir, "static", "lib", "vpcc");
 const artifactDir = path.join(workspaceRoot, "webcodecs_test", "artifacts");
 const chromePath = process.env.GS4_SEQ_CTRL_BROWSER_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 
@@ -46,13 +45,14 @@ const sequence = [
 const expectedMisses = 1;
 
 const inputRoot = path.join(workspaceRoot, "Result", "bartender_semitracked", "test8bit3");
-const files = {
-  sequence: path.join(inputRoot, "sequence.bin"),
-  wasmJs: path.join(workspaceRoot, "tmc2-8bit", "mpeg-pcc-tmc2", "bin", "gs4-reconstruction-wasm.js"),
-  wasmWasm: path.join(workspaceRoot, "tmc2-8bit", "mpeg-pcc-tmc2", "bin", "gs4-reconstruction-wasm.wasm"),
-  parserWasmJs: path.join(workspaceRoot, "tmc2-8bit", "mpeg-pcc-tmc2", "bin", "vpcc-sequence-parser-wasm.js"),
-  parserWasmWasm: path.join(workspaceRoot, "tmc2-8bit", "mpeg-pcc-tmc2", "bin", "vpcc-sequence-parser-wasm.wasm")
-};
+const sequenceFile = path.join(inputRoot, "sequence.bin");
+
+const STATIC_WASM_ARTIFACTS = [
+  "gs4-reconstruction-wasm.js",
+  "gs4-reconstruction-wasm.wasm",
+  "vpcc-sequence-parser-wasm.js",
+  "vpcc-sequence-parser-wasm.wasm"
+];
 
 function contentType(filePath) {
   const ext = path.extname(filePath).toLowerCase();
@@ -117,26 +117,21 @@ async function listen(server, preferredPort = 0) {
   return server.address().port;
 }
 
-// NOTE: deliberately no segment/reference routes.
+// NOTE: deliberately no segment/reference/WASM API routes — WASM comes from dist static.
 function handleApiRequest(req, res, requestUrl) {
   if (req.method === "GET" && requestUrl.pathname === "/api/vpcc/health") {
     sendJson(res, 200, {
       ok: true,
-      files: Object.fromEntries(Object.entries(files).map(([key, value]) => [key, existsSync(value)]))
+      sequence: existsSync(sequenceFile),
+      staticWasm: Object.fromEntries(
+        STATIC_WASM_ARTIFACTS.map((name) => [name, existsSync(path.join(staticVpccDir, name))])
+      )
     });
     return true;
   }
-  const routes = {
-    "/api/vpcc/gs4-live/sequence": files.sequence,
-    "/api/vpcc/gs4-wasm-js": files.wasmJs,
-    "/api/vpcc/gs4-wasm-wasm": files.wasmWasm,
-    "/api/vpcc/vpcc-parser-wasm-js": files.parserWasmJs,
-    "/api/vpcc/vpcc-parser-wasm-wasm": files.parserWasmWasm
-  };
-  const filePath = routes[requestUrl.pathname];
-  if (req.method === "GET" && filePath) {
-    if (!existsSync(filePath)) sendJson(res, 404, { error: `Missing asset: ${filePath}` });
-    else streamFile(res, filePath);
+  if (req.method === "GET" && requestUrl.pathname === "/api/vpcc/gs4-live/sequence") {
+    if (!existsSync(sequenceFile)) sendJson(res, 404, { error: `Missing asset: ${sequenceFile}` });
+    else streamFile(res, sequenceFile);
     return true;
   }
   return false;
@@ -357,6 +352,8 @@ function evaluateStep(planStep, report, screenshot) {
 }
 
 function evaluateFileHandler(info, fileHandlerUsed) {
+  const wasm = info?.resolvedWasmUrls ?? {};
+  const staticPath = (url) => typeof url === "string" && url.includes("/static/lib/vpcc/");
   const checks = {
     fileHandlerUsed: fileHandlerUsed === true,
     infoPresent: !!info,
@@ -372,16 +369,25 @@ function evaluateFileHandler(info, fileHandlerUsed) {
     regionsPerGofExact: info?.regionsPerGof === EXPECTED_PARSER.regionsPerGof,
     sourceLabel: info?.sourceLabel === EXPECTED_PARSER.sourceLabel,
     usedStaticSegmentUrlsFalse: info?.usedStaticSegmentUrls === false,
-    usedHardcodedRegionsFalse: info?.usedHardcodedRegions === false
+    usedHardcodedRegionsFalse: info?.usedHardcodedRegions === false,
+    wasmFromStaticPath: staticPath(wasm.wasmJsUrl) && staticPath(wasm.wasmWasmUrl) &&
+      staticPath(wasm.parserWasmJsUrl) && staticPath(wasm.parserWasmWasmUrl)
   };
-  return { ok: Object.values(checks).every(Boolean), checks, info: info ?? null };
+  return { ok: Object.values(checks).every(Boolean), checks, info: info ?? null, resolvedWasmUrls: wasm };
 }
 
 async function main() {
   if (!existsSync(chromePath)) throw new Error(`Chrome executable not found: ${chromePath}`);
-  if (!existsSync(distDir)) throw new Error(`SuperSplat dist directory not found: ${distDir}. Run npm.cmd run build first.`);
-  for (const [name, filePath] of Object.entries(files)) {
-    if (!existsSync(filePath)) throw new Error(`${name} not found: ${filePath}`);
+
+  console.log("[runner] sync:gs4-wasm + build (static WASM in dist)...");
+  execSync("node scripts/sync-gs4-wasm.mjs", { cwd: supersplatRoot, stdio: "inherit" });
+  execSync("npm.cmd run build", { cwd: supersplatRoot, stdio: "inherit" });
+
+  if (!existsSync(distDir)) throw new Error(`SuperSplat dist directory not found: ${distDir}`);
+  if (!existsSync(sequenceFile)) throw new Error(`sequence not found: ${sequenceFile}`);
+  for (const name of STATIC_WASM_ARTIFACTS) {
+    const p = path.join(staticVpccDir, name);
+    if (!existsSync(p)) throw new Error(`static WASM missing in dist: ${p}. Run npm run sync:gs4-wasm && npm run build`);
   }
 
   await mkdir(artifactDir, { recursive: true });
@@ -396,12 +402,9 @@ async function main() {
   const health = await fetch(`${appOrigin}/api/vpcc/health`).then((r) => r.json());
   if (!health.ok) throw new Error(`Health check failed: ${JSON.stringify(health)}`);
 
+  // No wasmJsUrl / parserWasmJsUrl overrides — defaults to /static/lib/vpcc/...
   const pageUrl = `${appOrigin}/?${new URLSearchParams({
-    gs4EnableUploadedSequenceFileHandler: "1",
-    gs4ShMode: "channel-major",
-    gs4OutputMode: "directProps",
-    gs4CacheRadius: String(radius),
-    gs4ApiRoot: apiRoot
+    gs4EnableUploadedSequenceFileHandler: "1"
   })}`;
   const sequenceUrl = `${apiRoot}/gs4-live/sequence`;
 
@@ -496,7 +499,8 @@ async function main() {
       mode: "gs4-file-handler-uploaded-sequence-runner",
       radius,
       featureFlag: "gs4EnableUploadedSequenceFileHandler=1",
-      queryFlag: `gs4EnableUploadedSequenceFileHandler=1&gs4OutputMode=directProps&gs4ShMode=channel-major&gs4CacheRadius=${radius}`,
+      queryFlag: "gs4EnableUploadedSequenceFileHandler=1",
+      wasmUrlOverrides: "none (same-origin /static/lib/vpcc defaults)",
       pageUrl,
       importedVia: "file-handler import pipeline (window.__gs4FileHandlerImportFile -> events 'import' -> importFiles)",
       firstFailurePoint,
@@ -536,7 +540,12 @@ async function main() {
       runner: {
         browserExecutable: chromePath,
         pageUrl,
-        servedRoutes: ["gs4-live/sequence", "gs4-wasm-js", "gs4-wasm-wasm", "vpcc-parser-wasm-js", "vpcc-parser-wasm-wasm"],
+        servedRoutes: ["gs4-live/sequence (import hook only)", "static/lib/vpcc/* (from dist)"],
+        staticWasmInDist: STATIC_WASM_ARTIFACTS.map((name) => ({
+          name,
+          path: path.join(staticVpccDir, name),
+          bytes: statSync(path.join(staticVpccDir, name)).size
+        })),
         artifacts: { reportPath },
         chromeStderrTail: chromeStderr.split(/\r?\n/).slice(-40).join("\n").trim()
       }
