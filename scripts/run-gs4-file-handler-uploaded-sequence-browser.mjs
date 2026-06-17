@@ -4,6 +4,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { spawn, execSync } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Default-off PRODUCTION FILE-HANDLER uploaded-sequence smoke runner.
 //
@@ -12,10 +13,35 @@ import path from "node:path";
 // routes and does NOT pass wasmJsUrl/parserWasmJsUrl query overrides — validates
 // the static-default WASM path used by manual `gs4:dev:fresh` testing.
 
-const workspaceRoot = "D:\\Internship\\VPCC";
-const supersplatRoot = path.join(workspaceRoot, "SuperSplat-Integration");
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const defaultSupersplatRoot = path.resolve(__dirname, "..");
+
+const supersplatRoot = process.env.SUPERSPLAT_ROOT
+  ? path.resolve(process.env.SUPERSPLAT_ROOT)
+  : defaultSupersplatRoot;
+const repoRootDetectedFrom = process.env.SUPERSPLAT_ROOT ? "SUPERSPLAT_ROOT" : "import.meta.url";
+
 const distDir = path.join(supersplatRoot, "dist");
 const staticVpccDir = path.join(distDir, "static", "lib", "vpcc");
+
+const SEQUENCE_REL = path.join("Result", "bartender_semitracked", "test8bit3", "sequence.bin");
+
+function resolveWorkspaceRoot() {
+  if (process.env.VPCC_WORKSPACE_ROOT) {
+    return path.resolve(process.env.VPCC_WORKSPACE_ROOT);
+  }
+  let dir = supersplatRoot;
+  for (let i = 0; i < 8; i++) {
+    if (existsSync(path.join(dir, SEQUENCE_REL))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.resolve(supersplatRoot, "..");
+}
+
+const workspaceRoot = resolveWorkspaceRoot();
 const artifactDir = path.join(workspaceRoot, "webcodecs_test", "artifacts");
 const chromePath = process.env.GS4_SEQ_CTRL_BROWSER_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 
@@ -497,6 +523,12 @@ async function main() {
     const noDuplicateLoads = (lastStep?.cacheMiss ?? -1) === expectedMisses;
     const sourceAlwaysUploaded = steps.every((s) => s.checks.sourceLabelUploaded);
 
+    const staticWasmInDist = STATIC_WASM_ARTIFACTS.map((name) => ({
+      name,
+      path: path.join(staticVpccDir, name),
+      bytes: statSync(path.join(staticVpccDir, name)).size
+    }));
+
     const finalReport = {
       ok: fileHandlerVerification.ok &&
         steps.length === sequence.length &&
@@ -517,8 +549,14 @@ async function main() {
       shMode: "channel-major",
       fileHandlerUsed,
       fileHandlerVerification,
-      usedStaticSegmentUrls: false,
-      usedHardcodedRegions: false,
+      supersplatRoot,
+      repoRootDetectedFrom,
+      distRoot: distDir,
+      workspaceRoot,
+      staticWasmInDist,
+      wasmFromStaticPath: fileHandlerVerification.checks?.wasmFromStaticPath === true,
+      usedStaticSegmentUrls: fileHandlerVerification.info?.usedStaticSegmentUrls ?? null,
+      usedHardcodedRegions: fileHandlerVerification.info?.usedHardcodedRegions ?? null,
       expected: {
         splatCount: EXPECTED_SPLAT_COUNT,
         propertyCount: EXPECTED_PROPERTY_COUNT,
@@ -549,12 +587,12 @@ async function main() {
       runner: {
         browserExecutable: chromePath,
         pageUrl,
+        supersplatRoot,
+        repoRootDetectedFrom,
+        distRoot: distDir,
+        workspaceRoot,
         servedRoutes: ["gs4-live/sequence (import hook only)", "static/lib/vpcc/* (from dist)"],
-        staticWasmInDist: STATIC_WASM_ARTIFACTS.map((name) => ({
-          name,
-          path: path.join(staticVpccDir, name),
-          bytes: statSync(path.join(staticVpccDir, name)).size
-        })),
+        staticWasmInDist,
         artifacts: { reportPath },
         chromeStderrTail: chromeStderr.split(/\r?\n/).slice(-40).join("\n").trim()
       }
@@ -576,7 +614,18 @@ main().catch(async (error) => {
     mode: "gs4-file-handler-uploaded-sequence-runner",
     error: error.message || String(error),
     firstFailurePoint: error.message || String(error),
-    runner: { browserExecutable: chromePath, artifacts: { reportPath } }
+    supersplatRoot,
+    repoRootDetectedFrom,
+    distRoot: distDir,
+    workspaceRoot,
+    runner: {
+      browserExecutable: chromePath,
+      supersplatRoot,
+      repoRootDetectedFrom,
+      distRoot: distDir,
+      workspaceRoot,
+      artifacts: { reportPath }
+    }
   };
   await mkdir(artifactDir, { recursive: true });
   await writeFile(reportPath, JSON.stringify(failure, null, 2));
