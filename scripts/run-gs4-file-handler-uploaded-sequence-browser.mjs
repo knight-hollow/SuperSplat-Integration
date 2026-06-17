@@ -379,15 +379,24 @@ function evaluateFileHandler(info, fileHandlerUsed) {
 async function main() {
   if (!existsSync(chromePath)) throw new Error(`Chrome executable not found: ${chromePath}`);
 
-  console.log("[runner] sync:gs4-wasm + build (static WASM in dist)...");
-  execSync("node scripts/sync-gs4-wasm.mjs", { cwd: supersplatRoot, stdio: "inherit" });
+  console.log("[runner] build (committed static WASM in static/lib/vpcc -> dist)...");
+  const staticSourceDir = path.join(supersplatRoot, "static", "lib", "vpcc");
+  for (const name of STATIC_WASM_ARTIFACTS) {
+    const p = path.join(staticSourceDir, name);
+    if (!existsSync(p)) {
+      throw new Error(
+        `static WASM missing: ${p}. Fresh clone needs committed artifacts in static/lib/vpcc, ` +
+        `or run npm run sync:gs4-wasm after building TMC2 WASM.`
+      );
+    }
+  }
   execSync("npm.cmd run build", { cwd: supersplatRoot, stdio: "inherit" });
 
   if (!existsSync(distDir)) throw new Error(`SuperSplat dist directory not found: ${distDir}`);
   if (!existsSync(sequenceFile)) throw new Error(`sequence not found: ${sequenceFile}`);
   for (const name of STATIC_WASM_ARTIFACTS) {
     const p = path.join(staticVpccDir, name);
-    if (!existsSync(p)) throw new Error(`static WASM missing in dist: ${p}. Run npm run sync:gs4-wasm && npm run build`);
+    if (!existsSync(p)) throw new Error(`static WASM missing in dist: ${p}. Run npm run build`);
   }
 
   await mkdir(artifactDir, { recursive: true });
