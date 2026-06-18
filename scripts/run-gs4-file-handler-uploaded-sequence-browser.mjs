@@ -6,7 +6,7 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Default-off PRODUCTION FILE-HANDLER uploaded-sequence smoke runner.
+// File-handler uploaded-sequence smoke runner (default-on file-handler; no query flag).
 //
 // Serves dist (including same-origin static WASM under /static/lib/vpcc/) +
 // sequence.bin for the import hook only. Does NOT expose WASM via /api/vpcc
@@ -48,14 +48,22 @@ const chromePath = process.env.GS4_SEQ_CTRL_BROWSER_PATH || "C:\\Program Files\\
 const EXPECTED_SPLAT_COUNT = 784455;
 const EXPECTED_PROPERTY_COUNT = 59;
 
-const EXPECTED_PARSER = {
-  sequenceBytes: 19658222,
+const EXPECTED_PARSER_BASE = {
   frameCount: 3,
   streamCount: 3,
   segmentCount: 9,
   resolvedRegionCount: 60,
   regionsPerGof: 20,
   sourceLabel: "fileHandlerUploadedSequence-directProps"
+};
+
+const inputRoot = path.join(workspaceRoot, "Result", "bartender_semitracked", "test8bit3");
+const sequenceFile = process.env.GS4_SEQUENCE_FILE
+  ? path.resolve(process.env.GS4_SEQUENCE_FILE)
+  : path.join(inputRoot, "sequence.bin");
+const EXPECTED_PARSER = {
+  ...EXPECTED_PARSER_BASE,
+  sequenceBytes: existsSync(sequenceFile) ? statSync(sequenceFile).size : 0
 };
 
 const radius = 2;
@@ -69,9 +77,6 @@ const sequence = [
   { step: 3, frame: 1, expectOutcome: ["hit"], expectWindow: [0, 1, 2] }
 ];
 const expectedMisses = 1;
-
-const inputRoot = path.join(workspaceRoot, "Result", "bartender_semitracked", "test8bit3");
-const sequenceFile = path.join(inputRoot, "sequence.bin");
 
 const STATIC_WASM_ARTIFACTS = [
   "gs4-reconstruction-wasm.js",
@@ -437,10 +442,11 @@ async function main() {
   const health = await fetch(`${appOrigin}/api/vpcc/health`).then((r) => r.json());
   if (!health.ok) throw new Error(`Health check failed: ${JSON.stringify(health)}`);
 
-  // No wasmJsUrl / parserWasmJsUrl overrides — defaults to /static/lib/vpcc/...
-  const pageUrl = `${appOrigin}/?${new URLSearchParams({
-    gs4EnableUploadedSequenceFileHandler: "1"
-  })}`;
+  // Default-on file-handler: no query flag required. Optional explicit enable still works.
+  const pageUrl = process.env.GS4_FILE_HANDLER_PAGE_URL ||
+    (process.env.GS4_FILE_HANDLER_QUERY
+      ? `${appOrigin}/?${process.env.GS4_FILE_HANDLER_QUERY}`
+      : `${appOrigin}/`);
   const sequenceUrl = `${apiRoot}/gs4-live/sequence`;
 
   let chrome;
@@ -461,7 +467,7 @@ async function main() {
     console.log(`[runner] navigating: ${pageUrl}`);
     await navigate(cdp, pageUrl);
 
-    // 1. Wait for the file-handler test hook (only registered when the flag is on).
+    // 1. Wait for the file-handler test hook (registered unless disabled via query flag).
     await waitForFunction(
       cdp,
       "typeof window.__gs4FileHandlerImportFile === 'function'",
@@ -539,8 +545,8 @@ async function main() {
         sourceAlwaysUploaded,
       mode: "gs4-file-handler-uploaded-sequence-runner",
       radius,
-      featureFlag: "gs4EnableUploadedSequenceFileHandler=1",
-      queryFlag: "gs4EnableUploadedSequenceFileHandler=1",
+      featureFlag: "default-on (opt-out: gs4DisableUploadedSequenceFileHandler=1)",
+      queryFlag: pageUrl.includes("?") ? pageUrl.split("?")[1] : "none",
       wasmUrlOverrides: "none (same-origin /static/lib/vpcc defaults)",
       pageUrl,
       importedVia: "file-handler import pipeline (window.__gs4FileHandlerImportFile -> events 'import' -> importFiles)",

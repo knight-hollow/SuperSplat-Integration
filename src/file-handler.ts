@@ -503,9 +503,9 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
                 type: 'application/octet-stream'
             });
 
-            // Default-off GS4 uploaded-sequence file-handler. Probe first; only
-            // takes over when the parser confirms a renderable GS4 sequence.
-            // Otherwise fall through to the existing VPCC decode path.
+            // GS4 uploaded-sequence file-handler (default-on; disable via query flag).
+            // Probe first; only takes over when the parser confirms a renderable GS4
+            // sequence. Otherwise fall through to the existing VPCC decode path.
             if (isGs4UploadedSequenceFileHandlerEnabled()) {
                 try {
                     const gs4 = await tryLoadGs4UploadedSequenceFile(scene, events, contents);
@@ -558,9 +558,8 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
         return importFiles(files, animationFrame);
     });
 
-    // Default-off test hook: drives the REAL file-handler import pipeline with a
-    // file fetched from a URL (mirrors what a drag-drop / file-picker provides).
-    // Only registered when the GS4 file-handler feature flag is enabled.
+    // Test hook: drives the REAL file-handler import pipeline with a file fetched
+    // from a URL (mirrors drag-drop / file-picker). Registered unless disabled.
     if (isGs4UploadedSequenceFileHandlerEnabled()) {
         (window as any).__gs4FileHandlerImportFile = async (url: string, filename: string) => {
             const bytes = await (await fetch(url)).arrayBuffer();

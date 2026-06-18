@@ -1,7 +1,7 @@
 // Production file-handler integration for uploaded VPCC/GS4 sequences.
 //
-// DEFAULT-OFF: only active when `?gs4EnableUploadedSequenceFileHandler=1`. When
-// enabled, a `.bin` / `.v3c` file dropped/selected through the normal SuperSplat
+// DEFAULT-ON: active unless `?gs4DisableUploadedSequenceFileHandler=1`. A `.bin` /
+// `.v3c` file dropped/selected through the normal SuperSplat
 // import pipeline is *probed* with VpccUploadedSequenceProvider; only if the
 // parser succeeds AND the structure looks like a GS4 sequence (frameCount > 0,
 // geometry + packed_0 + packed_1 streams, resolved regions) is the file taken
@@ -9,7 +9,8 @@
 // via an UploadedGs4FrameSource. Otherwise the loader reports `handled = false`
 // so the caller falls back to the existing VPCC decode path.
 //
-// This never becomes the global default for `.bin` files. It does not implement
+// Non-GS4 `.bin` files still fall back to the existing VPCC decode path after probe.
+// It does not implement
 // autoplay, preload-all, packed_1 split, or deep memory optimization. It reuses
 // the validated reconstruction / crop-unpack / SH conversion math unchanged and
 // does not use offline `.hevc` segments, hardcoded regions, or native maps.
@@ -57,8 +58,17 @@ declare global {
     }
 }
 
+const queryFlagEnabled = (params: URLSearchParams, name: string): boolean => {
+    const value = params.get(name);
+    return value === '1' || value === 'true';
+};
+
+export const isGs4UploadedSequenceFileHandlerDisabled = (): boolean =>
+    queryFlagEnabled(new URLSearchParams(window.location.search), 'gs4DisableUploadedSequenceFileHandler');
+
+/** Enabled by default; opt out with `?gs4DisableUploadedSequenceFileHandler=1`. */
 export const isGs4UploadedSequenceFileHandlerEnabled = (): boolean =>
-    new URLSearchParams(window.location.search).get('gs4EnableUploadedSequenceFileHandler') === '1';
+    !isGs4UploadedSequenceFileHandlerDisabled();
 
 const isVpccStreamFilename = (filename: string): boolean =>
     ['.bin', '.v3c'].some(ext => filename.toLowerCase().endsWith(ext));
