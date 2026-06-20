@@ -9,6 +9,7 @@ To initialize a local development environment for SuperSplat, ensure you have [N
    ```sh
    git clone https://github.com/knight-hollow/SuperSplat-Integration.git
    cd SuperSplat-Integration
+   git checkout webcodec-based-decoder-integration
    ```
 
 2. Install dependencies:
