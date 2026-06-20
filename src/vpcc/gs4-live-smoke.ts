@@ -221,6 +221,11 @@ type Gs4LiveFrameOptions = {
     sourceLabel?: string;
     // Which reconstruction read-back path feeds GSplatData (default 'binary').
     outputMode?: Gs4OutputMode;
+    // Static smoke keeps the original bartender test8bit3 expected counts.
+    // Uploaded file-handler sequences can be different datasets, so callers can
+    // pass null to validate structure/properties without hardcoding splat count.
+    expectedSplatCount?: number | null;
+    expectedPropertyCount?: number | null;
     // When true, reconstruct in 'both' mode and compare the direct property
     // buffers against the parsed binary output (Phase 4 validation harness).
     validateDirectAgainstBinary?: boolean;
@@ -1267,7 +1272,10 @@ const loadGs4LiveFrame = async (
     markDuration(timings, 'shChannelMajorConversionMs', shStart);
 
     const validationStart = performance.now();
-    const validation = validateBundle(bundle, sourceByteLength);
+    const validation = validateBundle(bundle, sourceByteLength, {
+        expectedVertexCount: options.expectedSplatCount,
+        expectedPropertyCount: options.expectedPropertyCount
+    });
     markDuration(timings, 'propertyValidationMs', validationStart);
     if (validation.nonFiniteCount !== 0) {
         throw new Error(`Parsed properties contain ${validation.nonFiniteCount} non-finite values`);

@@ -135,6 +135,8 @@ export class UploadedGs4FrameSource implements Gs4FrameSource {
             wasmWasmUrl: this.wasmWasmUrl,
             shMode: this.shMode,
             outputMode: this.outputMode,
+            expectedSplatCount: null,
+            expectedPropertyCount: null,
             sourceLabel: `${this.sourceLabel}-frame${frameIndex}`
         });
     }

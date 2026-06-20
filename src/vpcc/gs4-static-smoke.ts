@@ -46,6 +46,7 @@ type Gs4StaticSmokeReport = {
             scale_2: Range;
         };
         quaternionNorm: Range;
+        selectedProperties?: Record<string, Range & { first: number[] }>;
     };
     gsplatData: {
         created: boolean;
@@ -102,6 +103,22 @@ const calcRange = (values: Float32Array, transform?: (value: number) => number):
     };
 };
 
+const selectedPropertyStats = (bundle: VpccDecodedBundle) => {
+    const names = [
+        'f_dc_0', 'f_dc_1', 'f_dc_2',
+        'f_rest_0', 'f_rest_1', 'f_rest_2',
+        'f_rest_3', 'f_rest_4', 'f_rest_5'
+    ];
+    return Object.fromEntries(
+        names
+        .filter(name => !!bundle.attrs[name])
+        .map(name => [name, {
+            ...calcRange(bundle.attrs[name]),
+            first: Array.from(bundle.attrs[name].slice(0, 5))
+        }])
+    );
+};
+
 const countNonFinite = (bundle: VpccDecodedBundle) => {
     let count = 0;
     for (const name of bundle.propertyOrder) {
@@ -151,18 +168,25 @@ const reorderSHCoeffMajorRGBToChannelMajor = (bundle: VpccDecodedBundle): VpccDe
     };
 };
 
-const validateBundle = (bundle: VpccDecodedBundle, byteLength: number) => {
+type BundleValidationOptions = {
+    expectedVertexCount?: number | null;
+    expectedPropertyCount?: number | null;
+};
+
+const validateBundle = (bundle: VpccDecodedBundle, byteLength: number, options: BundleValidationOptions = {}) => {
+    const expectedVertexCount = options.expectedVertexCount === undefined ? EXPECTED_VERTEX_COUNT : options.expectedVertexCount;
+    const expectedPropertyCount = options.expectedPropertyCount === undefined ? EXPECTED_PROPERTY_COUNT : options.expectedPropertyCount;
     const propCount = bundle.propertyOrder.length;
     const bodyBytes = bundle.numSplats * propCount * 4;
     const missing = requiredProperties.filter((name) => !bundle.attrs[name]);
     if (missing.length > 0) {
         throw new Error(`Missing required GSplatData properties: ${missing.join(', ')}`);
     }
-    if (bundle.numSplats !== EXPECTED_VERTEX_COUNT) {
-        throw new Error(`Unexpected vertex count ${bundle.numSplats}; expected ${EXPECTED_VERTEX_COUNT}`);
+    if (expectedVertexCount !== null && bundle.numSplats !== expectedVertexCount) {
+        throw new Error(`Unexpected vertex count ${bundle.numSplats}; expected ${expectedVertexCount}`);
     }
-    if (propCount !== EXPECTED_PROPERTY_COUNT) {
-        throw new Error(`Unexpected property count ${propCount}; expected ${EXPECTED_PROPERTY_COUNT}`);
+    if (expectedPropertyCount !== null && propCount !== expectedPropertyCount) {
+        throw new Error(`Unexpected property count ${propCount}; expected ${expectedPropertyCount}`);
     }
     if (!allPropertyLengthsMatch(bundle)) {
         throw new Error('At least one property array length does not match vertex count');
@@ -190,6 +214,7 @@ const validateBundle = (bundle: VpccDecodedBundle, byteLength: number) => {
             scale_2: calcRange(bundle.attrs.scale_2, Math.exp)
         },
         quaternionNorm: calcQuaternionNormRange(bundle),
+        selectedProperties: selectedPropertyStats(bundle),
         bodyBytes,
         headerBytesEstimate: byteLength - bodyBytes
     };
@@ -236,7 +261,8 @@ const buildReport = (
         alpha: validation.alpha,
         scale: validation.scale,
         expScale: validation.expScale,
-        quaternionNorm: validation.quaternionNorm
+        quaternionNorm: validation.quaternionNorm,
+        selectedProperties: validation.selectedProperties
     },
     gsplatData: {
         created: !!gsplatData,

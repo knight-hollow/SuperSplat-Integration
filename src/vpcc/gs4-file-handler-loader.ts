@@ -101,7 +101,7 @@ const resolveUrls = () => {
         gs4WasmJsUrl: wasm.wasmJsUrl,
         gs4WasmWasmUrl: wasm.wasmWasmUrl,
         resolvedWasmUrls: wasm,
-        shMode: (params.get('gs4ShMode') === 'as-emitted' ? 'as-emitted' : 'channel-major') as ShMode,
+        shMode: (params.get('gs4ShMode') === 'channel-major' ? 'channel-major' : 'as-emitted') as ShMode,
         // directProps is the default ONLY for this file-handler path; the global
         // loadGs4LiveFrame default is unchanged.
         outputMode: (params.get('gs4OutputMode') === 'binary' ? 'binary' : 'directProps') as Gs4OutputMode,
@@ -210,6 +210,8 @@ export const tryLoadGs4UploadedSequenceFile = async (
             shMode: cfg.shMode,
             outputMode: cfg.outputMode,
             directPropsPreviouslyValidated: cfg.outputMode === 'directProps',
+            expectedSplatCount: null,
+            expectedPropertyCount: null,
             reportUrl: null,
             panelTitle: 'GS4 file-handler sequence',
             panelId: 'gs4-file-handler-uploaded-sequence-status',

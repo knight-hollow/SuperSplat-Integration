@@ -45,37 +45,15 @@ const workspaceRoot = resolveWorkspaceRoot();
 const artifactDir = path.join(workspaceRoot, "webcodecs_test", "artifacts");
 const chromePath = process.env.GS4_SEQ_CTRL_BROWSER_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 
-const EXPECTED_SPLAT_COUNT = 784455;
-const EXPECTED_PROPERTY_COUNT = 59;
-
-const EXPECTED_PARSER_BASE = {
-  frameCount: 3,
-  streamCount: 3,
-  segmentCount: 9,
-  resolvedRegionCount: 60,
-  regionsPerGof: 20,
-  sourceLabel: "fileHandlerUploadedSequence-directProps"
-};
-
 const inputRoot = path.join(workspaceRoot, "Result", "bartender_semitracked", "test8bit3");
 const sequenceFile = process.env.GS4_SEQUENCE_FILE
   ? path.resolve(process.env.GS4_SEQUENCE_FILE)
   : path.join(inputRoot, "sequence.bin");
-const EXPECTED_PARSER = {
-  ...EXPECTED_PARSER_BASE,
-  sequenceBytes: existsSync(sequenceFile) ? statSync(sequenceFile).size : 0
-};
 
 const radius = 2;
 const reportPath = path.join(artifactDir, "supersplat_gs4_file_handler_uploaded_sequence_headless_chrome.json");
 const screenshotFor = (label) => path.join(artifactDir, `supersplat_gs4_file_handler_uploaded_sequence_${label}.png`);
 
-const sequence = [
-  { step: 0, frame: 0, expectOutcome: ["miss-load"], expectWindow: [0, 1, 2] },
-  { step: 1, frame: 1, expectOutcome: ["hit", "in-flight-reuse"], expectWindow: [0, 1, 2] },
-  { step: 2, frame: 2, expectOutcome: ["hit", "in-flight-reuse"], expectWindow: [0, 1, 2] },
-  { step: 3, frame: 1, expectOutcome: ["hit"], expectWindow: [0, 1, 2] }
-];
 const expectedMisses = 1;
 
 const STATIC_WASM_ARTIFACTS = [
@@ -331,12 +309,57 @@ const sameSet = (a, b) => {
   return sa.length === sb.length && sa.every((v, i) => v === sb[i]);
 };
 
+const makeFramePlan = (frameCount) => {
+  if (frameCount >= 3) {
+    return [
+      { step: 0, frame: 0, expectOutcome: ["miss-load"], expectWindow: [0, 1, 2].filter((f) => f < frameCount) },
+      { step: 1, frame: 1, expectOutcome: ["hit", "in-flight-reuse"], expectWindow: [0, 1, 2].filter((f) => f < frameCount) },
+      { step: 2, frame: 2, expectOutcome: ["hit", "in-flight-reuse"], expectWindow: [0, 1, 2].filter((f) => f < frameCount) },
+      { step: 3, frame: 1, expectOutcome: ["hit"], expectWindow: [0, 1, 2].filter((f) => f < frameCount) }
+    ];
+  }
+  return [
+    { step: 0, frame: 0, expectOutcome: ["miss-load", "hit"], expectWindow: [0] }
+  ];
+};
+
+function summarizeTiming(info, report) {
+  const lastFrame = report?.lastFrame;
+  const timings = lastFrame?.timings ?? {};
+  const decodeGeometryMs = timings.webcodecsDecodeGeometryMs ?? null;
+  const decodePacked0Ms = timings.webcodecsDecodePacked0Ms ?? null;
+  const decodePacked1Ms = timings.webcodecsDecodePacked1Ms ?? null;
+  const decodeParts = [decodeGeometryMs, decodePacked0Ms, decodePacked1Ms].filter((v) => typeof v === "number");
+  const reconstructionParts = [
+    timings.wasmMetadataLoadMs,
+    timings.wasmReconstructionMs,
+    timings.directPropertyExportMs,
+    timings.directPropertyReadMs
+  ].filter((v) => typeof v === "number");
+  const sum = (items) => items.length ? Number(items.reduce((a, b) => a + b, 0).toFixed(3)) : null;
+  return {
+    preDecodeMs: sum([info?.parseTimingMs, timings.fetchSegmentsMs].filter((v) => typeof v === "number")),
+    decodeMs: sum(decodeParts),
+    decodeGeometryMs,
+    decodePacked0Ms,
+    decodePacked1Ms,
+    reconstructionMs: sum(reconstructionParts),
+    reconstructionWasmMs: timings.wasmReconstructionMs ?? null,
+    directPropsReadMs: timings.directPropertyReadMs ?? null,
+    renderMs: lastFrame?.renderMs ?? null,
+    totalMs: typeof info?.parseTimingMs === "number" && typeof lastFrame?.totalTimingMs === "number"
+      ? Number((info.parseTimingMs + lastFrame.totalTimingMs).toFixed(3))
+      : lastFrame?.totalTimingMs ?? null,
+    raw: timings
+  };
+}
+
 function evaluateStep(planStep, report, screenshot) {
   const lastFrame = report?.lastFrame;
   const runtimeChecks = lastFrame?.runtimeChecks ?? {};
   const checks = {
     reportLoaded: !!report,
-    sourceLabelUploaded: report?.sourceLabel === EXPECTED_PARSER.sourceLabel,
+    sourceLabelUploaded: report?.sourceLabel === "fileHandlerUploadedSequence-directProps",
     currentFrameMatches: report?.currentFrameIndex === planStep.frame,
     currentRenderedFrameMatches: report?.currentRenderedFrame === planStep.frame,
     notLoading: report?.loading === false,
@@ -346,8 +369,8 @@ function evaluateStep(planStep, report, screenshot) {
     runtimeRcOk: runtimeChecks.rcOk === true,
     runtimeNonFiniteOk: runtimeChecks.nonFiniteOk === true,
     directPropsPreviouslyValidated: lastFrame?.directPropsPreviouslyValidated === true,
-    splatCountExact: lastFrame?.splatCount === EXPECTED_SPLAT_COUNT,
-    propertyCountExact: lastFrame?.propertyCount === EXPECTED_PROPERTY_COUNT,
+    splatCountPositive: lastFrame?.splatCount > 0,
+    propertyCountPositive: lastFrame?.propertyCount > 0,
     propertySource: lastFrame?.propertySource === "directProps",
     cacheOutcomeExpected: planStep.expectOutcome.includes(lastFrame?.cacheOutcome),
     cacheWindowExpected: sameSet(report?.cacheWindow ?? [], planStep.expectWindow)
@@ -385,6 +408,7 @@ function evaluateStep(planStep, report, screenshot) {
 function evaluateFileHandler(info, fileHandlerUsed) {
   const wasm = info?.resolvedWasmUrls ?? {};
   const staticPath = (url) => typeof url === "string" && url.includes("/static/lib/vpcc/");
+  const streamNames = new Set((info?.streams ?? []).map((stream) => stream.name));
   const checks = {
     fileHandlerUsed: fileHandlerUsed === true,
     infoPresent: !!info,
@@ -392,13 +416,14 @@ function evaluateFileHandler(info, fileHandlerUsed) {
     parserOk: info?.parserOk === true,
     detectedAsGs4Sequence: info?.detectedAsGs4Sequence === true,
     noError: !info?.error,
-    sequenceBytesExact: info?.sequenceBytes === EXPECTED_PARSER.sequenceBytes,
-    frameCountExact: info?.frameCount === EXPECTED_PARSER.frameCount,
-    streamCountExact: info?.streamCount === EXPECTED_PARSER.streamCount,
-    segmentCountExact: info?.segmentCount === EXPECTED_PARSER.segmentCount,
-    resolvedRegionCountExact: info?.resolvedRegionCount === EXPECTED_PARSER.resolvedRegionCount,
-    regionsPerGofExact: info?.regionsPerGof === EXPECTED_PARSER.regionsPerGof,
-    sourceLabel: info?.sourceLabel === EXPECTED_PARSER.sourceLabel,
+    sequenceBytesExact: info?.sequenceBytes === (existsSync(sequenceFile) ? statSync(sequenceFile).size : 0),
+    frameCountPositive: info?.frameCount > 0,
+    streamCountExact: info?.streamCount === 3,
+    segmentCountExact: info?.segmentCount === info?.frameCount * info?.streamCount,
+    resolvedRegionCountPositive: info?.resolvedRegionCount > 0,
+    regionsPerGofPositive: info?.regionsPerGof > 0,
+    requiredStreamsPresent: streamNames.has("geometry") && streamNames.has("packed_0") && streamNames.has("packed_1"),
+    sourceLabel: info?.sourceLabel === "fileHandlerUploadedSequence-directProps",
     usedStaticSegmentUrlsFalse: info?.usedStaticSegmentUrls === false,
     usedHardcodedRegionsFalse: info?.usedHardcodedRegions === false,
     wasmFromStaticPath: staticPath(wasm.wasmJsUrl) && staticPath(wasm.wasmWasmUrl) &&
@@ -506,7 +531,8 @@ async function main() {
     }
 
     // 4. Drive the real timeline 0/1/2/1. Step 0 reads the already-rendered frame 0.
-    for (const planStep of sequence) {
+    const framePlan = makeFramePlan(fileHandlerInfo?.frameCount ?? 0);
+    for (const planStep of framePlan) {
       console.log(`[runner] drive frame -> ${planStep.frame} (step ${planStep.step})`);
       const report = await driveFrame(cdp, planStep.frame, 900000);
       const label = `step${planStep.step}_frame${planStep.frame}`;
@@ -528,6 +554,7 @@ async function main() {
     const sceneCurrentOnly = steps.every((s) => s.checks.sceneCurrentOnly);
     const noDuplicateLoads = (lastStep?.cacheMiss ?? -1) === expectedMisses;
     const sourceAlwaysUploaded = steps.every((s) => s.checks.sourceLabelUploaded);
+    const timing = summarizeTiming(fileHandlerInfo, finalStatus);
 
     const staticWasmInDist = STATIC_WASM_ARTIFACTS.map((name) => ({
       name,
@@ -537,7 +564,7 @@ async function main() {
 
     const finalReport = {
       ok: fileHandlerVerification.ok &&
-        steps.length === sequence.length &&
+        steps.length === framePlan.length &&
         steps.every((s) => s.ok) &&
         noStaleOverwrite &&
         sceneCurrentOnly &&
@@ -552,7 +579,7 @@ async function main() {
       importedVia: "file-handler import pipeline (window.__gs4FileHandlerImportFile -> events 'import' -> importFiles)",
       firstFailurePoint,
       outputMode: "directProps",
-      shMode: "channel-major",
+      shMode: fileHandlerInfo?.shMode ?? "unknown",
       fileHandlerUsed,
       fileHandlerVerification,
       supersplatRoot,
@@ -564,12 +591,14 @@ async function main() {
       usedStaticSegmentUrls: fileHandlerVerification.info?.usedStaticSegmentUrls ?? null,
       usedHardcodedRegions: fileHandlerVerification.info?.usedHardcodedRegions ?? null,
       expected: {
-        splatCount: EXPECTED_SPLAT_COUNT,
-        propertyCount: EXPECTED_PROPERTY_COUNT,
-        parser: EXPECTED_PARSER,
-        frameSequence: sequence.map((s) => s.frame),
+        parser: {
+          sequenceBytes: existsSync(sequenceFile) ? statSync(sequenceFile).size : 0,
+          requiredStreams: ["geometry", "packed_0", "packed_1"]
+        },
+        frameSequence: framePlan.map((s) => s.frame),
         expectedMisses
       },
+      timing,
       steps,
       noStaleOverwrite,
       sceneCurrentOnly,

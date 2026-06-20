@@ -9,7 +9,6 @@ import { Splat } from './splat';
 import { serializePly, serializePlyCompressed, SerializeSettings, serializeSog, serializeSplat, serializeViewer, SogSettings, ViewerExportSettings } from './splat-serialize';
 import { localize } from './ui/localization';
 import {
-    disposeActiveGs4UploadedSequence,
     isGs4UploadedSequenceFileHandlerEnabled,
     tryLoadGs4UploadedSequenceFile
 } from './vpcc/gs4-file-handler-loader';
@@ -483,12 +482,6 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
         const filenames = files.map(f => f.filename.toLowerCase());
 
         const result: Awaited<ReturnType<typeof importSplatModel>>[] = [];
-
-        // Any new import tears down a previously installed default-off GS4
-        // file-handler sequence (controller/cache/provider/scene splat).
-        if (isGs4UploadedSequenceFileHandlerEnabled()) {
-            disposeActiveGs4UploadedSequence();
-        }
 
         if (isPlySequence(filenames)) {
             // handle ply sequence

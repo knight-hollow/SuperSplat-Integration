@@ -72,6 +72,9 @@ type FrameSummary = {
     renderLoaded: boolean;
     renderFocused: boolean;
     totalTimingMs: number;
+    renderMs: number;
+    timings: Record<string, number>;
+    selectedProperties?: Record<string, unknown>;
     afterRenderHeap: number | null;
     ok: boolean;
     error?: string;
@@ -134,6 +137,8 @@ type Gs4SequenceControllerConfig = {
     shMode: ShMode;
     outputMode: Gs4OutputMode;
     directPropsPreviouslyValidated: boolean;
+    expectedSplatCount?: number | null;
+    expectedPropertyCount?: number | null;
     reportUrl: string | null;
     panelTitle: string;
     panelId: string;
@@ -177,6 +182,8 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
         shMode,
         outputMode,
         directPropsPreviouslyValidated,
+        expectedSplatCount = EXPECTED_SPLAT_COUNT,
+        expectedPropertyCount = EXPECTED_PROPERTY_COUNT,
         reportUrl,
         panelTitle,
         panelId,
@@ -335,6 +342,8 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
             return;
         }
 
+        const renderStart = performance.now();
+
         // Swap the rendered splat (current-frame-only; previous frame is released
         // from the scene). The cached GSplatData is reused to build the Splat,
         // mirroring the established vpcc-sequence frame-switch pattern.
@@ -361,6 +370,7 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
             scene.remove(oldSplat);
             oldSplat.destroy();
         }
+        const renderMs = Number((performance.now() - renderStart).toFixed(3));
 
         // Maintain the cache window around the current frame and prefetch neighbors.
         cache.setWindow(frameIndex, cacheRadius);
@@ -371,8 +381,8 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
         const runtimeChecks: RuntimeChecks = {
             rcOk: frame.report.wasm.metadataLoadReturnCode === 0 &&
                 frame.report.wasm.reconstructionReturnCode === 0,
-            splatCountOk: splatCount === EXPECTED_SPLAT_COUNT,
-            propertyCountOk: propertyCount === EXPECTED_PROPERTY_COUNT,
+            splatCountOk: expectedSplatCount === null ? splatCount > 0 : splatCount === expectedSplatCount,
+            propertyCountOk: expectedPropertyCount === null ? propertyCount > 0 : propertyCount === expectedPropertyCount,
             renderOk: true,
             nonFiniteOk: frame.report.adapter.validation.nonFiniteCount === 0
         };
@@ -393,6 +403,9 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
             renderLoaded: true,
             renderFocused: true,
             totalTimingMs: Number((performance.now() - start).toFixed(3)),
+            renderMs,
+            timings: { ...frame.report.timings },
+            selectedProperties: frame.report.adapter.validation.selectedProperties,
             afterRenderHeap: usedHeap(),
             ok: Object.values(runtimeChecks).every(Boolean) && token === loadToken
         };
@@ -434,6 +447,8 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
                         renderLoaded: false,
                         renderFocused: false,
                         totalTimingMs: 0,
+                        renderMs: 0,
+                        timings: {},
                         afterRenderHeap: usedHeap(),
                         ok: false,
                         error: errorState
@@ -572,6 +587,8 @@ const runGs4SequenceController = async (scene: Scene, events: Events) => {
         shMode,
         outputMode,
         directPropsPreviouslyValidated: outputMode === 'directProps',
+        expectedSplatCount: EXPECTED_SPLAT_COUNT,
+        expectedPropertyCount: EXPECTED_PROPERTY_COUNT,
         reportUrl,
         panelTitle: 'GS4 sequence controller',
         panelId: 'gs4-sequence-controller-status',
