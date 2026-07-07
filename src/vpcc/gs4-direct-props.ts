@@ -39,6 +39,8 @@ type DirectReadResult = {
     exportReturnCode: number;
     exportMs: number;
     readMs: number;
+    metadataMs: number;
+    copyMs: number;
 };
 
 type PerPropertyComparison = {
@@ -84,10 +86,12 @@ const readDirectProperties = (module: DirectWasmModule, handle: number): DirectR
     const exportMs = performance.now() - exportStart;
 
     const readStart = performance.now();
+    const metadataStart = performance.now();
     const splatCount = getSplatCount(handle) as number;
     const count = getPropCount(handle) as number;
     const names: string[] = [];
     const attrs: Record<string, Float32Array> = {};
+    const descriptors: Array<{ name: string; ptr: number; len: number }> = [];
 
     for (let i = 0; i < count; i++) {
         const name = getPropName(handle, i) as string;
@@ -102,21 +106,30 @@ const readDirectProperties = (module: DirectWasmModule, handle: number): DirectR
         if (ptr % 4 !== 0) {
             throw new Error(`Direct property "${name}" pointer ${ptr} is not 4-byte aligned`);
         }
+        descriptors.push({ name, ptr, len });
+        names.push(name);
+    }
+    const metadataMs = performance.now() - metadataStart;
+
+    const copyStart = performance.now();
+    for (const { name, ptr, len } of descriptors) {
         // Re-fetch HEAPF32 after the ccall calls above: ALLOW_MEMORY_GROWTH can
         // detach the previous view if the heap grew. No growth happens between
         // this fetch and the slice, so the view is valid for the copy.
         const heap = module.HEAPF32;
         const view = new Float32Array(heap.buffer, ptr, len);
         attrs[name] = view.slice();
-        names.push(name);
     }
+    const copyMs = performance.now() - copyStart;
     const readMs = performance.now() - readStart;
 
     return {
         direct: { splatCount, names, attrs },
         exportReturnCode,
         exportMs,
-        readMs
+        readMs,
+        metadataMs,
+        copyMs
     };
 };
 

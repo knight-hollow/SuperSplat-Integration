@@ -47,7 +47,7 @@ type DecodedStream = {
             width: number;
             height: number;
             byteLength: number;
-            stats: ReturnType<typeof stats>;
+            stats: ReturnType<typeof stats> | null;
         };
     };
     y?: Uint8Array;
@@ -66,7 +66,7 @@ type DecodedMap = {
     sourceStream: string;
     cropRect: { x: number; y: number; width: number; height: number };
     data: Uint16Array;
-    stats: ReturnType<typeof stats>;
+    stats: ReturnType<typeof stats> | null;
 };
 
 type PackedMaps = {
@@ -156,7 +156,7 @@ type Gs4LiveSmokeReport = {
         width: number;
         height: number;
         byteLength: number;
-        stats: ReturnType<typeof stats>;
+        stats: ReturnType<typeof stats> | null;
     }>;
     wasm: {
         metadataLoadReturnCode: number;
@@ -229,6 +229,9 @@ type Gs4LiveFrameOptions = {
     // When true, reconstruct in 'both' mode and compare the direct property
     // buffers against the parsed binary output (Phase 4 validation harness).
     validateDirectAgainstBinary?: boolean;
+    debugStats?: boolean;
+    validateProps?: boolean;
+    timingDetail?: boolean;
 };
 
 type Gs4LiveFrameResult = {
@@ -382,6 +385,11 @@ const roundMs = (value: number) => Number(value.toFixed(3));
 
 const markDuration = (timings: TimingSummary, label: string, start: number) => {
     timings[label] = roundMs(performance.now() - start);
+};
+
+const queryFlagEnabled = (name: string): boolean => {
+    const value = new URLSearchParams(window.location.search).get(name);
+    return value === '1' || value === 'true';
 };
 
 const memorySnapshot = (label: string): MemorySnapshot => {
@@ -545,7 +553,7 @@ const decodeFrame = async (segmentBytes: Uint8Array, config: VideoDecoderConfig)
     return { frame: outputFrame, decodeMs: performance.now() - start };
 };
 
-const decodeStream = async (def: StreamDef, source: SourceBytes): Promise<DecodedStream> => {
+const decodeStream = async (def: StreamDef, source: SourceBytes, collectStats = false): Promise<DecodedStream> => {
     const support = await supportTable(def.width, def.height);
     const attempts: DecodedStream['decodeAttempts'] = [];
     let decoded: Awaited<ReturnType<typeof decodeFrame>> | null = null;
@@ -609,14 +617,14 @@ const decodeStream = async (def: StreamDef, source: SourceBytes): Promise<Decode
                 width: def.width,
                 height: def.height,
                 byteLength: y.byteLength,
-                stats: stats(y)
+                stats: collectStats ? stats(y) : null
             }
         },
         y
     };
 };
 
-const buildMaps = (decoded: { geometry: DecodedStream; packed0: DecodedStream; packed1: DecodedStream }) => {
+const buildMaps = (decoded: { geometry: DecodedStream; packed0: DecodedStream; packed1: DecodedStream }, collectStats = false) => {
     if (!decoded.geometry.y || !decoded.packed0.y || !decoded.packed1.y) {
         throw new Error('Cannot build maps without decoded luma planes');
     }
@@ -644,7 +652,7 @@ const buildMaps = (decoded: { geometry: DecodedStream; packed0: DecodedStream; p
             sourceStream,
             cropRect,
             data: u8ToU16(u8),
-            stats: stats(u8)
+            stats: collectStats ? stats(u8) : null
         });
     };
 
@@ -692,7 +700,8 @@ const roleToSemantic: Record<string, number> = {
 const buildMapsFromRegions = (
     decoded: { geometry: DecodedStream; packed0: DecodedStream; packed1: DecodedStream },
     regions: VpccResolvedRegion[],
-    dims: { geometry: { width: number; height: number }; packed0: { width: number; height: number }; packed1: { width: number; height: number } }
+    dims: { geometry: { width: number; height: number }; packed0: { width: number; height: number }; packed1: { width: number; height: number } },
+    collectStats = false
 ): DecodedMap[] => {
     if (!decoded.geometry.y || !decoded.packed0.y || !decoded.packed1.y) {
         throw new Error('Cannot build maps without decoded luma planes');
@@ -721,7 +730,7 @@ const buildMapsFromRegions = (
             sourceStream,
             cropRect,
             data: u8ToU16(u8),
-            stats: stats(u8)
+            stats: collectStats ? stats(u8) : null
         });
     };
 
@@ -869,7 +878,8 @@ const reconstructWithWasm = async (
     gofIndex: number,
     wasmJsUrl: string,
     wasmWasmUrl: string,
-    reconstructMode: Gs4ReconstructMode = 'binary'
+    reconstructMode: Gs4ReconstructMode = 'binary',
+    timingDetail = false
 ) => {
     const wantBinary = reconstructMode === 'binary' || reconstructMode === 'both';
     const wantDirect = reconstructMode === 'directProps' || reconstructMode === 'both';
@@ -977,6 +987,10 @@ const reconstructWithWasm = async (
             directSplatCount = directResult.direct.splatCount;
             timings.directPropertyExportMs = roundMs(directResult.exportMs);
             timings.directPropertyReadMs = roundMs(directResult.readMs);
+            if (timingDetail) {
+                timings.directPropertyMetadataMs = roundMs(directResult.metadataMs);
+                timings.directPropertyCopyMs = roundMs(directResult.copyMs);
+            }
             // Free the C++ flat buffers now that they have been copied into JS.
             releaseDirectProps(handle);
         }
@@ -1097,6 +1111,9 @@ const loadGs4LiveFrame = async (
         : (options.outputMode ?? 'binary');
     const wantBinary = reconstructMode === 'binary' || reconstructMode === 'both';
     const wantDirect = reconstructMode === 'directProps' || reconstructMode === 'both';
+    const debugStats = options.debugStats ?? queryFlagEnabled('gs4DebugStats');
+    const validateProps = options.validateProps ?? queryFlagEnabled('gs4ValidateProps');
+    const timingDetail = options.timingDetail ?? queryFlagEnabled('gs4TimingDetail');
     // The 185 MB native reference is only needed for the binary byte-compare and
     // only exists on the static URL path; the uploaded path has no reference.
     const needReference = wantBinary && !useFrameInput && !!urls;
@@ -1114,6 +1131,7 @@ const loadGs4LiveFrame = async (
         : { geometry: streamDefs.geometry, packed0: streamDefs.packed0, packed1: streamDefs.packed1 };
     const start = performance.now();
     const timings: TimingSummary = {};
+    if (timingDetail) timings.timingDetailEnabled = 1;
     const memorySnapshots: MemorySnapshot[] = [
         memorySnapshot('before frame load')
     ];
@@ -1150,22 +1168,22 @@ const loadGs4LiveFrame = async (
 
     console.log(`[GS4 live frame] decoding GOF${gofIndex} geometry`);
     const geometryDecodeStart = performance.now();
-    const geometry = await decodeStream(geometryDef, geometrySource);
+    const geometry = await decodeStream(geometryDef, geometrySource, debugStats);
     markDuration(timings, 'webcodecsDecodeGeometryMs', geometryDecodeStart);
     console.log(`[GS4 live frame] decoding GOF${gofIndex} packed_0`);
     const packed0DecodeStart = performance.now();
-    const packed0 = await decodeStream(packed0Def, packed0Source);
+    const packed0 = await decodeStream(packed0Def, packed0Source, debugStats);
     markDuration(timings, 'webcodecsDecodePacked0Ms', packed0DecodeStart);
     console.log(`[GS4 live frame] decoding GOF${gofIndex} packed_1`);
     const packed1DecodeStart = performance.now();
-    const packed1 = await decodeStream(packed1Def, packed1Source);
+    const packed1 = await decodeStream(packed1Def, packed1Source, debugStats);
     markDuration(timings, 'webcodecsDecodePacked1Ms', packed1DecodeStart);
 
     console.log(`[GS4 live frame] cropping and packing GOF${gofIndex} maps`);
     const cropUnpackStart = performance.now();
     const maps = frameInput
-        ? buildMapsFromRegions({ geometry, packed0, packed1 }, frameInput.regions, dims)
-        : buildMaps({ geometry, packed0, packed1 });
+        ? buildMapsFromRegions({ geometry, packed0, packed1 }, frameInput.regions, dims, debugStats)
+        : buildMaps({ geometry, packed0, packed1 }, debugStats);
     markDuration(timings, 'lumaCropUnpackMs', cropUnpackStart);
     memorySnapshots.push(memorySnapshot('after WebCodecs decode/crop/unpack'));
     const mapSummaries = maps.map((map, index) => ({
@@ -1190,7 +1208,8 @@ const loadGs4LiveFrame = async (
         gofIndex,
         wasmJs,
         wasmWasm,
-        reconstructMode
+        reconstructMode,
+        timingDetail
     );
     memorySnapshots.push(memorySnapshot('after WASM reconstruction/output read'));
 
@@ -1274,7 +1293,9 @@ const loadGs4LiveFrame = async (
     const validationStart = performance.now();
     const validation = validateBundle(bundle, sourceByteLength, {
         expectedVertexCount: options.expectedSplatCount,
-        expectedPropertyCount: options.expectedPropertyCount
+        expectedPropertyCount: options.expectedPropertyCount,
+        validateProps,
+        debugStats
     });
     markDuration(timings, 'propertyValidationMs', validationStart);
     if (validation.nonFiniteCount !== 0) {

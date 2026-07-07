@@ -468,10 +468,15 @@ async function main() {
   if (!health.ok) throw new Error(`Health check failed: ${JSON.stringify(health)}`);
 
   // Default-on file-handler: no query flag required. Optional explicit enable still works.
+  const query = new URLSearchParams(process.env.GS4_FILE_HANDLER_QUERY || "");
+  if (process.env.GS4_DEBUG_FLAGS === "1" || process.env.GS4_DEBUG_FLAGS === "true") {
+    query.set("gs4DebugStats", "1");
+    query.set("gs4ValidateProps", "1");
+    query.set("gs4TimingDetail", "1");
+  }
+  const queryString = query.toString();
   const pageUrl = process.env.GS4_FILE_HANDLER_PAGE_URL ||
-    (process.env.GS4_FILE_HANDLER_QUERY
-      ? `${appOrigin}/?${process.env.GS4_FILE_HANDLER_QUERY}`
-      : `${appOrigin}/`);
+    (queryString ? `${appOrigin}/?${queryString}` : `${appOrigin}/`);
   const sequenceUrl = `${apiRoot}/gs4-live/sequence`;
 
   let chrome;

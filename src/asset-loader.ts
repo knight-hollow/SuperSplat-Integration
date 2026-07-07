@@ -16,6 +16,11 @@ const getOrientation = (filename: string) => {
     }
 };
 
+const queryFlagEnabled = (name: string): boolean => {
+    const value = new URLSearchParams(window.location.search).get(name);
+    return value === '1' || value === 'true';
+};
+
 // handles loading gsplat assets using splat-transform
 class AssetLoader {
     app: AppBase;
@@ -82,8 +87,11 @@ class AssetLoader {
         }
 
         try {
+            const validateDirectData = !filename.startsWith('gs4-') || queryFlagEnabled('gs4ValidateProps');
             const tValidateStart = performance.now();
-            validateGSplatData(gsplatData);
+            if (validateDirectData) {
+                validateGSplatData(gsplatData);
+            }
             const tValidateEnd = performance.now();
 
             const asset = new Asset(filename, 'gsplat', { url: `local-asset-${Date.now()}`, filename });
@@ -98,6 +106,7 @@ class AssetLoader {
                 filename,
                 animationFrame: !!animationFrame,
                 numSplats: gsplatData.numSplats,
+                validateEnabled: validateDirectData,
                 validateMs: tValidateEnd - tValidateStart,
                 gsplatResourceMs: tResourceEnd - tResourceStart,
                 totalMs: performance.now() - tAllStart

@@ -28,25 +28,27 @@ type Gs4StaticSmokeReport = {
         requiredPropertiesPresent: boolean;
         allPropertyLengthsMatch: boolean;
         nonFiniteCount: number;
+        nonFiniteChecked?: boolean;
         position: {
             x: Range;
             y: Range;
             z: Range;
-        };
-        opacity: Range;
-        alpha: Range;
+        } | null;
+        opacity: Range | null;
+        alpha: Range | null;
         scale: {
             scale_0: Range;
             scale_1: Range;
             scale_2: Range;
-        };
+        } | null;
         expScale: {
             scale_0: Range;
             scale_1: Range;
             scale_2: Range;
-        };
-        quaternionNorm: Range;
+        } | null;
+        quaternionNorm: Range | null;
         selectedProperties?: Record<string, Range & { first: number[] }>;
+        debugStatsCollected?: boolean;
     };
     gsplatData: {
         created: boolean;
@@ -171,11 +173,15 @@ const reorderSHCoeffMajorRGBToChannelMajor = (bundle: VpccDecodedBundle): VpccDe
 type BundleValidationOptions = {
     expectedVertexCount?: number | null;
     expectedPropertyCount?: number | null;
+    validateProps?: boolean;
+    debugStats?: boolean;
 };
 
 const validateBundle = (bundle: VpccDecodedBundle, byteLength: number, options: BundleValidationOptions = {}) => {
     const expectedVertexCount = options.expectedVertexCount === undefined ? EXPECTED_VERTEX_COUNT : options.expectedVertexCount;
     const expectedPropertyCount = options.expectedPropertyCount === undefined ? EXPECTED_PROPERTY_COUNT : options.expectedPropertyCount;
+    const validateProps = options.validateProps === true;
+    const debugStats = options.debugStats === true;
     const propCount = bundle.propertyOrder.length;
     const bodyBytes = bundle.numSplats * propCount * 4;
     const missing = requiredProperties.filter((name) => !bundle.attrs[name]);
@@ -195,26 +201,28 @@ const validateBundle = (bundle: VpccDecodedBundle, byteLength: number, options: 
     return {
         requiredPropertiesPresent: true,
         allPropertyLengthsMatch: true,
-        nonFiniteCount: countNonFinite(bundle),
-        position: {
+        nonFiniteCount: validateProps ? countNonFinite(bundle) : 0,
+        nonFiniteChecked: validateProps,
+        position: validateProps ? {
             x: calcRange(bundle.attrs.x),
             y: calcRange(bundle.attrs.y),
             z: calcRange(bundle.attrs.z)
-        },
-        opacity: calcRange(bundle.attrs.opacity),
-        alpha: calcRange(bundle.attrs.opacity, stableSigmoid),
-        scale: {
+        } : null,
+        opacity: validateProps ? calcRange(bundle.attrs.opacity) : null,
+        alpha: validateProps ? calcRange(bundle.attrs.opacity, stableSigmoid) : null,
+        scale: validateProps ? {
             scale_0: calcRange(bundle.attrs.scale_0),
             scale_1: calcRange(bundle.attrs.scale_1),
             scale_2: calcRange(bundle.attrs.scale_2)
-        },
-        expScale: {
+        } : null,
+        expScale: validateProps ? {
             scale_0: calcRange(bundle.attrs.scale_0, Math.exp),
             scale_1: calcRange(bundle.attrs.scale_1, Math.exp),
             scale_2: calcRange(bundle.attrs.scale_2, Math.exp)
-        },
-        quaternionNorm: calcQuaternionNormRange(bundle),
-        selectedProperties: selectedPropertyStats(bundle),
+        } : null,
+        quaternionNorm: validateProps ? calcQuaternionNormRange(bundle) : null,
+        selectedProperties: debugStats ? selectedPropertyStats(bundle) : undefined,
+        debugStatsCollected: debugStats,
         bodyBytes,
         headerBytesEstimate: byteLength - bodyBytes
     };
@@ -256,13 +264,15 @@ const buildReport = (
         requiredPropertiesPresent: validation.requiredPropertiesPresent,
         allPropertyLengthsMatch: validation.allPropertyLengthsMatch,
         nonFiniteCount: validation.nonFiniteCount,
+        nonFiniteChecked: validation.nonFiniteChecked,
         position: validation.position,
         opacity: validation.opacity,
         alpha: validation.alpha,
         scale: validation.scale,
         expScale: validation.expScale,
         quaternionNorm: validation.quaternionNorm,
-        selectedProperties: validation.selectedProperties
+        selectedProperties: validation.selectedProperties,
+        debugStatsCollected: validation.debugStatsCollected
     },
     gsplatData: {
         created: !!gsplatData,
