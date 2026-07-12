@@ -209,6 +209,7 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
     let currentSplat: Splat | null = null;
     const history: FrameSummary[] = [];
     const frameWaiters = new Map<number, Array<(report: Gs4SequenceControllerReport) => void>>();
+    const registeredEventFunctions: Array<{ name: string; fn: (...args: any[]) => any }> = [];
 
     const cache = new Gs4FrameCache(
         frameIndex => frameSource.loadFrame(clampFrame(frameIndex)),
@@ -482,9 +483,9 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
         scheduleLoad(frameIndex);
     });
 
-    // Programmatic driver for headless runners: drive the REAL timeline and
-    // resolve once the requested frame has settled (or failed).
-    win[globalKeys.setFrame] = (frameIndex: number) => {
+    // Programmatic driver for headless runners and video export: drive the REAL
+    // timeline and resolve once the requested frame has settled (or failed).
+    const setFrameAndWait = (frameIndex: number) => {
         const target = clampFrame(frameIndex);
         return new Promise<Gs4SequenceControllerReport>((resolve) => {
             if (currentFrameIndex === target && !loading) {
@@ -503,6 +504,28 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
             }
         });
     };
+
+    win[globalKeys.setFrame] = setFrameAndWait;
+
+    const registerEventFunction = (name: string, fn: (...args: any[]) => any) => {
+        if (events.functions.has(name)) {
+            events.functions.delete(name);
+        }
+        events.function(name, fn);
+        registeredEventFunctions.push({ name, fn });
+    };
+
+    registerEventFunction('gs4sequence.setFrameAsync', async (frameIndex: number): Promise<Splat | null> => {
+        const target = clampFrame(frameIndex);
+        const previousSplat = currentSplat;
+        const report = await setFrameAndWait(target);
+        if (report.error || report.currentRenderedFrame !== target) {
+            return null;
+        }
+        return currentSplat !== previousSplat ? currentSplat : null;
+    });
+    registerEventFunction('gs4sequence.getFrameCount', () => frameCount);
+    registerEventFunction('gs4sequence.getCurrentFrame', () => currentFrameIndex);
 
     win[globalKeys.status] = () => buildReport();
     win[globalKeys.cache] = () => cache.getDebugState();
@@ -534,6 +557,11 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
         delete win[globalKeys.setFrame];
         delete win[globalKeys.status];
         delete win[globalKeys.cache];
+        for (const { name, fn } of registeredEventFunctions) {
+            if (events.functions.get(name) === fn) {
+                events.functions.delete(name);
+            }
+        }
         panel.remove();
         scene.forceRender = true;
         console.log(`[GS4 sequence controller] disposed (${frameSource.sourceLabel})`);

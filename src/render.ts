@@ -269,20 +269,33 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                     }));
                 };
 
-                // prepare the frame for rendering, returns the newly loaded splat if any
-                const prepareFrame = async (frameTime: number): Promise<Splat | null> => {
+                // prepare the frame for rendering, returns any newly loaded splats
+                const prepareFrame = async (frameTime: number): Promise<Splat[]> => {
                     // Fire timeline.time for camera animation interpolation
                     events.fire('timeline.time', frameTime);
 
-                    // Wait for PLY sequence to load the frame if present
-                    const newSplat = await events.invoke('plysequence.setFrameAsync', Math.floor(frameTime)) as Splat | null;
+                    // Wait for active async sequence sources to load the requested frame.
+                    const frameIndex = Math.floor(frameTime);
+                    const sequenceHooks = [
+                        'plysequence.setFrameAsync',
+                        'vpccsequence.setFrameAsync',
+                        'gs4sequence.setFrameAsync'
+                    ];
+                    const newSplats: Splat[] = [];
+                    for (const hook of sequenceHooks) {
+                        if (!events.functions.has(hook)) continue;
+                        const newSplat = await events.invoke(hook, frameIndex) as Splat | null;
+                        if (newSplat) {
+                            newSplats.push(newSplat);
+                        }
+                    }
 
                     // manually update the camera so position and rotation are correct
                     scene.camera.onUpdate(0);
 
-                    // If a new PLY was loaded, sort and wait for completion
-                    if (newSplat) {
-                        await sortAndWait([newSplat]);
+                    // If a sequence source loaded a new splat, sort and wait for completion
+                    if (newSplats.length > 0) {
+                        await sortAndWait(newSplats);
                     } else {
                         // No new PLY - sort existing splats if camera moved
                         const pos = scene.camera.position;
@@ -296,7 +309,7 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                         }
                     }
 
-                    return newSplat;
+                    return newSplats;
                 };
 
                 // capture the current video frame
