@@ -29,6 +29,7 @@ const REQUIRED_STREAMS = ['geometry', 'packed_0', 'packed_1'] as const;
 export type Gs4FileHandlerResult = {
     handled: boolean;
     parserOk: boolean;
+    inputLooksLikeV3cSampleStream: boolean;
     detectedAsGs4Sequence: boolean;
     filename: string;
     sequenceBytes: number;
@@ -72,6 +73,14 @@ export const isGs4UploadedSequenceFileHandlerEnabled = (): boolean =>
 
 const isVpccStreamFilename = (filename: string): boolean =>
     ['.bin', '.v3c'].some(ext => filename.toLowerCase().endsWith(ext));
+
+const looksLikeV3cSampleStream = (bytes: Uint8Array): boolean => {
+    if (bytes.byteLength < 3) return false;
+    const unitSizeBytes = (bytes[0] >> 5) + 1;
+    const firstUnitOffset = 1 + unitSizeBytes;
+    if (firstUnitOffset >= bytes.byteLength) return false;
+    return (bytes[firstUnitOffset] >> 3) === 0;
+};
 
 // Module-level handle to the active file-handler sequence so a subsequent import
 // (VPCC or not) can tear it down completely.
@@ -118,6 +127,7 @@ export const tryLoadGs4UploadedSequenceFile = async (
     const result: Gs4FileHandlerResult = {
         handled: false,
         parserOk: false,
+        inputLooksLikeV3cSampleStream: false,
         detectedAsGs4Sequence: false,
         filename: file.name,
         sequenceBytes: 0,
@@ -153,6 +163,7 @@ export const tryLoadGs4UploadedSequenceFile = async (
     try {
         const sequenceBytes = new Uint8Array(await file.arrayBuffer());
         result.sequenceBytes = sequenceBytes.byteLength;
+        result.inputLooksLikeV3cSampleStream = looksLikeV3cSampleStream(sequenceBytes);
 
         // Probe: parse the bytes. A non-GS4 `.bin` typically throws here, in
         // which case we leave `handled = false` and let the caller fall back.

@@ -500,17 +500,21 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
             // Probe first; only takes over when the parser confirms a renderable GS4
             // sequence. Otherwise fall through to the existing VPCC decode path.
             if (isGs4UploadedSequenceFileHandlerEnabled()) {
+                let gs4: Awaited<ReturnType<typeof tryLoadGs4UploadedSequenceFile>> | null = null;
                 try {
-                    const gs4 = await tryLoadGs4UploadedSequenceFile(scene, events, contents);
-                    if (gs4.handled) {
-                        return result;
-                    }
-                    console.warn('[GS4 file-handler] not taken over, falling back to VPCC decode', {
-                        filename: contents.name, parserOk: gs4.parserOk, error: gs4.error
-                    });
+                    gs4 = await tryLoadGs4UploadedSequenceFile(scene, events, contents);
                 } catch (gs4Error) {
                     console.warn('[GS4 file-handler] probe threw, falling back to VPCC decode', gs4Error);
                 }
+                if (gs4?.handled) {
+                    return result;
+                }
+                if (gs4?.inputLooksLikeV3cSampleStream && !gs4.parserOk) {
+                    throw new Error(`GS4/V-PCC parser rejected ${contents.name}: ${gs4.error ?? 'unknown parser error'}`);
+                }
+                console.warn('[GS4 file-handler] not taken over, falling back to VPCC decode', {
+                    filename: contents.name, parserOk: gs4?.parserOk ?? false, error: gs4?.error
+                });
             }
 
             result.push(await decodeVpccFile(contents));

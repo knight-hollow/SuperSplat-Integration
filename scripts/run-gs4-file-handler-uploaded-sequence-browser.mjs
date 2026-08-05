@@ -309,13 +309,21 @@ const sameSet = (a, b) => {
   return sa.length === sb.length && sa.every((v, i) => v === sb[i]);
 };
 
+const expectedCacheWindow = (frame, frameCount) => {
+  const frames = [];
+  for (let f = frame - radius; f <= frame + radius; f++) {
+    if (f >= 0 && f < frameCount) frames.push(f);
+  }
+  return frames;
+};
+
 const makeFramePlan = (frameCount) => {
   if (frameCount >= 3) {
     return [
-      { step: 0, frame: 0, expectOutcome: ["miss-load"], expectWindow: [0, 1, 2].filter((f) => f < frameCount) },
-      { step: 1, frame: 1, expectOutcome: ["hit", "in-flight-reuse"], expectWindow: [0, 1, 2].filter((f) => f < frameCount) },
-      { step: 2, frame: 2, expectOutcome: ["hit", "in-flight-reuse"], expectWindow: [0, 1, 2].filter((f) => f < frameCount) },
-      { step: 3, frame: 1, expectOutcome: ["hit"], expectWindow: [0, 1, 2].filter((f) => f < frameCount) }
+      { step: 0, frame: 0, expectOutcome: ["miss-load"], expectWindow: expectedCacheWindow(0, frameCount) },
+      { step: 1, frame: 1, expectOutcome: ["hit", "in-flight-reuse"], expectWindow: expectedCacheWindow(1, frameCount) },
+      { step: 2, frame: 2, expectOutcome: ["hit", "in-flight-reuse"], expectWindow: expectedCacheWindow(2, frameCount) },
+      { step: 3, frame: 1, expectOutcome: ["hit"], expectWindow: expectedCacheWindow(1, frameCount) }
     ];
   }
   return [
