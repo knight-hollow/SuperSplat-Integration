@@ -158,16 +158,83 @@ const createStatusPanel = (panelId: string, idleText: string) => {
     panel.style.bottom = '12px';
     panel.style.zIndex = '10000';
     panel.style.width = '340px';
-    panel.style.padding = '10px';
+    panel.style.maxWidth = 'calc(100vw - 24px)';
+    panel.style.maxHeight = 'calc(100vh - 24px)';
+    panel.style.boxSizing = 'border-box';
+    panel.style.overflow = 'auto';
+    panel.style.padding = '10px 34px 10px 10px';
     panel.style.font = '12px/1.4 monospace';
-    panel.style.whiteSpace = 'pre-wrap';
     panel.style.color = '#ffffff';
     panel.style.background = 'rgba(10, 12, 16, 0.82)';
     panel.style.border = '1px solid rgba(255, 255, 255, 0.22)';
     panel.style.borderRadius = '6px';
-    panel.textContent = idleText;
+
+    const content = document.createElement('pre');
+    content.style.margin = '0';
+    content.style.whiteSpace = 'pre-wrap';
+    content.style.font = 'inherit';
+    content.textContent = idleText;
+    panel.appendChild(content);
+
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.title = 'Hide GS4 information';
+    closeButton.setAttribute('aria-label', 'Hide GS4 information');
+    closeButton.textContent = '\u00d7';
+    closeButton.style.position = 'absolute';
+    closeButton.style.top = '5px';
+    closeButton.style.right = '6px';
+    closeButton.style.width = '24px';
+    closeButton.style.height = '24px';
+    closeButton.style.padding = '0';
+    closeButton.style.border = '0';
+    closeButton.style.background = 'transparent';
+    closeButton.style.color = '#ffffff';
+    closeButton.style.font = '20px/24px system-ui, sans-serif';
+    closeButton.style.cursor = 'pointer';
+    panel.appendChild(closeButton);
+
+    const showButton = document.createElement('button');
+    showButton.type = 'button';
+    showButton.title = 'Show GS4 information';
+    showButton.setAttribute('aria-label', 'Show GS4 information');
+    showButton.setAttribute('aria-controls', panelId);
+    showButton.textContent = 'Info';
+    showButton.style.position = 'fixed';
+    showButton.style.right = '12px';
+    showButton.style.bottom = '12px';
+    showButton.style.zIndex = '10000';
+    showButton.style.padding = '5px 8px';
+    showButton.style.border = '1px solid rgba(255, 255, 255, 0.28)';
+    showButton.style.borderRadius = '4px';
+    showButton.style.background = 'rgba(10, 12, 16, 0.82)';
+    showButton.style.color = '#ffffff';
+    showButton.style.font = '12px/1.2 system-ui, sans-serif';
+    showButton.style.cursor = 'pointer';
+
+    const setVisible = (visible: boolean) => {
+        panel.style.display = visible ? 'block' : 'none';
+        showButton.style.display = visible ? 'none' : 'block';
+        showButton.setAttribute('aria-expanded', String(visible));
+    };
+
+    closeButton.addEventListener('click', () => setVisible(false));
+    showButton.addEventListener('click', () => setVisible(true));
+
     document.body.appendChild(panel);
-    return panel;
+    document.body.appendChild(showButton);
+
+    const params = new URLSearchParams(window.location.search);
+    const debugValue = params.get('gs4Debug');
+    setVisible(debugValue === '1' || debugValue === 'true');
+
+    return {
+        content,
+        remove: () => {
+            panel.remove();
+            showButton.remove();
+        }
+    };
 };
 
 // Reusable controller core. The caller supplies a fully-built frame source
@@ -257,7 +324,7 @@ const createGs4SequenceController = (scene: Scene, events: Events, config: Gs4Se
     const publish = () => {
         const report = buildReport();
         win[globalKeys.report] = report;
-        panel.textContent = [
+        panel.content.textContent = [
             `${panelTitle} (${outputMode})`,
             `source: ${report.sourceLabel}`,
             `cache: ${cacheEnabled ? `on radius=${cacheRadius}` : 'off'} window=[${report.cacheWindow.join(',')}]`,

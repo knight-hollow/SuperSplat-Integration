@@ -38,7 +38,7 @@ Clone the repository:
    ```sh
    git clone https://git.mpeg.expert/kondrad/mpeg-pcc-tmc2
    cd mpeg-pcc-tmc2
-   git checkout Release-26.1-dev
+   git checkout Release-26.1
    ```
 Build the mpeg-pcc-tmc2 
 
