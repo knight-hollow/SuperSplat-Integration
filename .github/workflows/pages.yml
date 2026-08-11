@@ -1,0 +1,74 @@
+name: Deploy demo to GitHub Pages
+
+# Prepared but not enabled: the workflow only runs when it is started manually,
+# or after the `gs4-web-demo` branch is pushed AND GitHub Pages is switched to
+# the "GitHub Actions" source in the repository settings.
+#
+# The six demo bitstreams are NOT part of this deployment. They are uploaded
+# once as GitHub Release assets and fetched at runtime; see docs/demo-deployment.md.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ gs4-web-demo ]
+    paths-ignore: [ 'README.md', 'LICENSE' ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Use Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20.x
+          cache: 'npm'
+
+      - name: Install
+        run: npm ci
+
+      # A GitHub project page is served from /<repository>/, so the app is built
+      # with a matching <base href>. src/vpcc/gs4-wasm-urls.ts resolves the
+      # parser/reconstruction WASM against document.baseURI, which keeps
+      # static/lib/vpcc reachable under that sub-path.
+      - name: Build
+        env:
+          BASE_HREF: /${{ github.event.repository.name }}/
+        run: npm run build
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

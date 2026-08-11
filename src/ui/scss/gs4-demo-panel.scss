@@ -1,0 +1,252 @@
+@use 'colors.scss' as *;
+
+#gs4-demo-root {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+#gs4-demo-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.55);
+    pointer-events: all;
+
+    // pcui hides elements with `.pcui-element.pcui-hidden`, which loses to an id
+    // selector that sets `display`
+    &.pcui-hidden {
+        display: none;
+    }
+}
+
+#gs4-demo-dialog {
+    width: 640px;
+    max-width: calc(100% - 32px);
+    max-height: calc(100% - 32px);
+    overflow-y: auto;
+    padding: 20px;
+    border: 1px solid $bcg-lighter;
+    border-radius: 4px;
+    background-color: $bcg-darker;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+
+    .gs4-demo-title {
+        color: $text-primary;
+        font-size: 16px;
+        margin-bottom: 4px;
+    }
+
+    .gs4-demo-subtitle {
+        color: $text-secondary;
+        margin-bottom: 16px;
+    }
+
+    .gs4-demo-notice {
+        color: $clr-icon-hilight;
+        margin-bottom: 12px;
+    }
+
+    .gs4-demo-error {
+        color: $error;
+        margin-top: 12px;
+    }
+}
+
+#gs4-demo-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    .gs4-demo-card {
+        padding: 12px;
+        border: 1px solid $bcg-lighter;
+        border-radius: 4px;
+        background-color: $bcg-dark;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .gs4-demo-card-name {
+        color: $text-primary;
+        font-size: 13px;
+    }
+
+    .gs4-demo-card-description {
+        color: $text-darkest;
+        margin-bottom: 8px;
+    }
+
+    .gs4-demo-card-rates {
+        display: flex;
+        flex-direction: row;
+        gap: 8px;
+    }
+
+    .gs4-demo-variant {
+        flex-grow: 1;
+        justify-content: center;
+        padding: 6px 10px;
+        border: 1px solid $bcg-lighter;
+        border-radius: 3px;
+        background-color: $bcg-darker;
+        color: $text-primary;
+
+        &:not(.pcui-disabled):hover {
+            border-color: $clr-hilight;
+            color: $clr-active;
+        }
+    }
+}
+
+#gs4-demo-status {
+    margin-top: 16px;
+    display: flex;
+    flex-direction: column;
+
+    &.pcui-hidden {
+        display: none;
+    }
+
+    .gs4-demo-stage {
+        color: $text-primary;
+    }
+
+    .gs4-demo-detail {
+        color: $text-secondary;
+        margin-top: 4px;
+    }
+
+    .gs4-demo-progress-track {
+        height: 6px;
+        margin-top: 8px;
+        border-radius: 3px;
+        background-color: $bcg-darkest;
+        overflow: hidden;
+    }
+
+    .gs4-demo-progress-fill {
+        height: 100%;
+        width: 0%;
+        background-color: $clr-hilight;
+    }
+
+    .gs4-demo-cancel {
+        align-self: flex-start;
+        margin-top: 10px;
+        padding: 4px 8px;
+        border: 1px solid $bcg-lighter;
+        border-radius: 3px;
+        background-color: $bcg-darker;
+        color: $text-primary;
+    }
+}
+
+#gs4-demo-footer {
+    margin-top: 16px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+
+    .gs4-demo-hint {
+        flex-grow: 1;
+        color: $text-darkest;
+    }
+
+    .gs4-demo-close {
+        flex-shrink: 0;
+        white-space: nowrap;
+        padding: 5px 10px;
+        border: 1px solid $bcg-lighter;
+        border-radius: 3px;
+        background-color: $bcg-dark;
+        color: $text-primary;
+
+        &:hover {
+            border-color: $clr-hilight;
+            color: $clr-active;
+        }
+    }
+}
+
+#gs4-demo-badge {
+    position: absolute;
+    left: 50%;
+    top: 44px;
+    transform: translateX(-50%);
+    padding: 8px 10px;
+    border: 1px solid $bcg-lighter;
+    border-radius: 4px;
+    background-color: rgba(24, 24, 24, 0.82);
+    pointer-events: all;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    &.pcui-hidden {
+        display: none;
+    }
+
+    .gs4-demo-badge-line {
+        color: $text-primary;
+    }
+
+    .gs4-demo-rating {
+        margin-top: 6px;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .gs4-demo-rating-label {
+        color: $text-darkest;
+        margin-right: 4px;
+    }
+
+    .gs4-demo-rating-button {
+        width: 20px;
+        padding: 2px 0;
+        justify-content: center;
+        border: 1px solid $bcg-lighter;
+        border-radius: 3px;
+        background-color: $bcg-darker;
+        color: $text-secondary;
+
+        &.selected {
+            border-color: $clr-hilight;
+            color: $clr-hilight;
+        }
+    }
+
+    .gs4-demo-badge-buttons {
+        margin-top: 8px;
+        display: flex;
+        flex-direction: row;
+        gap: 6px;
+    }
+
+    .gs4-demo-badge-button {
+        padding: 4px 8px;
+        border: 1px solid $bcg-lighter;
+        border-radius: 3px;
+        background-color: $bcg-darker;
+        color: $text-primary;
+
+        &:hover {
+            border-color: $clr-hilight;
+            color: $clr-active;
+        }
+    }
+}

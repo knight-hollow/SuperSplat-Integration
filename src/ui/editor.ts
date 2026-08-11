@@ -7,6 +7,7 @@ import { AboutPopup } from './about-popup';
 import { BottomToolbar } from './bottom-toolbar';
 import { ColorPanel } from './color-panel';
 import { ExportPopup } from './export-popup';
+import { Gs4DemoPanel } from './gs4-demo-panel';
 import { ImageSettingsDialog } from './image-settings-dialog';
 import { localize, localizeInit } from './localization';
 import { Menu } from './menu';
@@ -194,6 +195,9 @@ class EditorUI {
         // about popup
         const aboutPopup = new AboutPopup();
 
+        // GS4 / V-PCC demo sequence selector
+        const gs4DemoPanel = new Gs4DemoPanel(events);
+
         topContainer.append(popup);
         topContainer.append(exportPopup);
         topContainer.append(publishSettingsDialog);
@@ -201,6 +205,7 @@ class EditorUI {
         topContainer.append(videoSettingsDialog);
         topContainer.append(shortcutsPopup);
         topContainer.append(aboutPopup);
+        topContainer.append(gs4DemoPanel);
 
         appContainer.append(editorContainer);
         appContainer.append(topContainer);

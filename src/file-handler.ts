@@ -8,6 +8,7 @@ import { Scene } from './scene';
 import { Splat } from './splat';
 import { serializePly, serializePlyCompressed, SerializeSettings, serializeSog, serializeSplat, serializeViewer, SogSettings, ViewerExportSettings } from './splat-serialize';
 import { localize } from './ui/localization';
+import { importFileFromUrl } from './url-import';
 import {
     isGs4UploadedSequenceFileHandlerEnabled,
     tryLoadGs4UploadedSequenceFile
@@ -556,12 +557,11 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
     });
 
     // Test hook: drives the REAL file-handler import pipeline with a file fetched
-    // from a URL (mirrors drag-drop / file-picker). Registered unless disabled.
+    // from a URL (mirrors drag-drop / file-picker). Shares `importFileFromUrl`
+    // with the demo UI so both use one URL -> File -> importFiles path.
     if (isGs4UploadedSequenceFileHandlerEnabled()) {
         (window as any).__gs4FileHandlerImportFile = async (url: string, filename: string) => {
-            const bytes = await (await fetch(url)).arrayBuffer();
-            const file = new File([bytes], filename, { type: 'application/octet-stream' });
-            await importFiles([{ filename, contents: file }]);
+            await importFileFromUrl(events, url, filename);
             return true;
         };
     }

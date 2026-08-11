@@ -42,7 +42,7 @@ type VpccWasmModule = {
 
 type VpccWasmFactory = (moduleOverrides?: Record<string, unknown>) => Promise<VpccWasmModule>;
 
-const wasmModuleUrl = () => new URL('/static/lib/vpcc/pcc-app-decoder-wasm.js', window.location.href).href;
+const wasmModuleUrl = () => new URL('static/lib/vpcc/pcc-app-decoder-wasm.js', document.baseURI).href;
 
 const readOpts = (): WorkerOptions => ({
     verboseConsole: (window as any).VPCC_WASM_VERBOSE_CONSOLE === true,

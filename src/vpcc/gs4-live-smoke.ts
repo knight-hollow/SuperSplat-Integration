@@ -2156,6 +2156,7 @@ const runGs4DirectPropsSmoke = async (scene: Scene, events: Events) => {
 };
 
 export {
+    codecCandidates,
     loadGs4LiveFrame,
     defaultUrls,
     runGs4LiveSmokeTest,

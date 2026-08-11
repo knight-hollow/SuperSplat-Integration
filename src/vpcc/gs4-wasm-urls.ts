@@ -1,30 +1,29 @@
 /**
  * Default same-origin GS4 / VPCC parser WASM URLs under SuperSplat static assets.
  *
- * Rollup copies `static/lib` → `dist/static/lib`; the browser serves them at
- * `/static/lib/vpcc/...` (same convention as `wasm-decoder.ts` for
- * `pcc-app-decoder-wasm.js`).
+ * Rollup copies `static/lib` → `dist/static/lib`. URLs are resolved against
+ * `document.baseURI` (driven by `<base href>` / the `BASE_HREF` build variable,
+ * same convention as `main.ts` and `png-compressor.ts`), so the app keeps
+ * working when it is hosted under a sub-path such as a GitHub project page
+ * `/<repository>/` instead of the origin root.
  *
  * Query-param overrides (when present, always win):
  *   wasmJsUrl, wasmWasmUrl, parserWasmJsUrl, parserWasmWasmUrl
  */
 
-export const GS4_STATIC_VPCC_LIB = '/static/lib/vpcc';
+export const GS4_STATIC_VPCC_LIB = 'static/lib/vpcc';
 
-const staticUrl = (filename: string): string =>
-    new URL(`${GS4_STATIC_VPCC_LIB}/${filename}`, window.location.href).href;
+const staticLibUrl = (): URL => new URL(`${GS4_STATIC_VPCC_LIB}/`, document.baseURI);
 
-export const defaultGs4ReconstructionWasmJs = (): string =>
-    staticUrl('gs4-reconstruction-wasm.js');
+const staticUrl = (filename: string): string => new URL(filename, staticLibUrl()).href;
 
-export const defaultGs4ReconstructionWasmWasm = (): string =>
-    staticUrl('gs4-reconstruction-wasm.wasm');
+export const defaultGs4ReconstructionWasmJs = (): string => staticUrl('gs4-reconstruction-wasm.js');
 
-export const defaultVpccSequenceParserWasmJs = (): string =>
-    staticUrl('vpcc-sequence-parser-wasm.js');
+export const defaultGs4ReconstructionWasmWasm = (): string => staticUrl('gs4-reconstruction-wasm.wasm');
 
-export const defaultVpccSequenceParserWasmWasm = (): string =>
-    staticUrl('vpcc-sequence-parser-wasm.wasm');
+export const defaultVpccSequenceParserWasmJs = (): string => staticUrl('vpcc-sequence-parser-wasm.js');
+
+export const defaultVpccSequenceParserWasmWasm = (): string => staticUrl('vpcc-sequence-parser-wasm.wasm');
 
 export type Gs4WasmUrls = {
     wasmJsUrl: string;
@@ -46,9 +45,9 @@ export const resolveGs4WasmUrls = (params?: URLSearchParams): Gs4WasmUrls => {
 
 export const isSameOriginStaticVpccWasmUrl = (url: string): boolean => {
     try {
-        const parsed = new URL(url, window.location.href);
-        return parsed.origin === window.location.origin &&
-            parsed.pathname.startsWith(`${GS4_STATIC_VPCC_LIB}/`);
+        const base = staticLibUrl();
+        const parsed = new URL(url, document.baseURI);
+        return parsed.origin === base.origin && parsed.pathname.startsWith(base.pathname);
     } catch {
         return false;
     }

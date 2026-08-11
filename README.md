@@ -30,6 +30,19 @@ To initialize a local development environment for SuperSplat, ensure you have [N
 
 When changes to the source are detected, SuperSplat is rebuilt automatically. Simply refresh your browser to see your changes.
 
+## GS4 / V-PCC Web Demo
+
+A sequence selector offers three release-26.1 sequences at two rate points each.
+Selecting an entry downloads the hosted `.bin` and runs it through the existing
+import path (V3C parser WASM, WebCodecs HEVC decoding, GS4 reconstruction WASM,
+GSplatData, renderer). It is shown on start-up and can be disabled with
+`?gs4Demo=0`; drag-and-drop and ordinary PLY import are unaffected.
+
+The bitstreams are not stored in this repository. Configure where they are hosted
+in `src/vpcc/gs4-demo-config.ts`, or override per session with
+`?gs4DemoAssetBase=<url>`. See [docs/demo-deployment.md](docs/demo-deployment.md)
+for local asset serving, GitHub Release asset layout and GitHub Pages deployment.
+
 
 ## GS4 Encoder Building
 
