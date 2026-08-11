@@ -135,9 +135,6 @@ class Gs4DemoPanel extends Container {
         const badgeSequence = new Label({ class: 'gs4-demo-badge-line', text: '' });
         const badgeRate = new Label({ class: 'gs4-demo-badge-line', text: '' });
         const badgeFrames = new Label({ class: 'gs4-demo-badge-line', text: '' });
-        const ratingRow = new Container({ class: 'gs4-demo-rating' });
-        const ratingLabel = new Label({ class: 'gs4-demo-rating-label', text: 'Visual quality' });
-        ratingRow.append(ratingLabel);
         const badgeButtons = new Container({ class: 'gs4-demo-badge-buttons' });
         const changeButton = new Button({ class: 'gs4-demo-badge-button', text: 'Change sequence' });
         const timelineButton = new Button({ class: 'gs4-demo-badge-button', text: 'Timeline' });
@@ -146,38 +143,14 @@ class Gs4DemoPanel extends Container {
         badge.append(badgeSequence);
         badge.append(badgeRate);
         badge.append(badgeFrames);
-        badge.append(ratingRow);
         badge.append(badgeButtons);
 
         this.append(overlay);
         this.append(badge);
 
-        // ratings are frontend-only state for subjective A/B comparison
-        const ratings = new Map<string, number>();
-        const ratingButtons: Button[] = [];
+        // `sequence:rate` of the demo entry currently in the viewer, null until one
+        // is loaded
         let activeKey: string | null = null;
-
-        const refreshRating = () => {
-            const value = activeKey ? ratings.get(activeKey) ?? 0 : 0;
-            ratingButtons.forEach((button, index) => {
-                button.dom.classList[index < value ? 'add' : 'remove']('selected');
-            });
-        };
-
-        const createRatingButton = (score: number) => {
-            const button = new Button({ class: 'gs4-demo-rating-button', text: String(score) });
-            button.on('click', () => {
-                if (!activeKey) return;
-                ratings.set(activeKey, ratings.get(activeKey) === score ? 0 : score);
-                refreshRating();
-            });
-            ratingButtons.push(button);
-            ratingRow.append(button);
-        };
-
-        for (let score = 1; score <= 5; score++) {
-            createRatingButton(score);
-        }
 
         const variantButtons: Button[] = [];
 
@@ -313,7 +286,6 @@ class Gs4DemoPanel extends Container {
                 badgeFrames.text = state.frameCount !== null ? `Frames: ${state.frameCount}` : '';
                 badgeFrames.hidden = state.frameCount === null;
                 badge.hidden = false;
-                refreshRating();
                 overlay.hidden = true;
                 return true;
             } catch (error) {

@@ -202,34 +202,6 @@
         color: $text-primary;
     }
 
-    .gs4-demo-rating {
-        margin-top: 6px;
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        gap: 4px;
-    }
-
-    .gs4-demo-rating-label {
-        color: $text-darkest;
-        margin-right: 4px;
-    }
-
-    .gs4-demo-rating-button {
-        width: 20px;
-        padding: 2px 0;
-        justify-content: center;
-        border: 1px solid $bcg-lighter;
-        border-radius: 3px;
-        background-color: $bcg-darker;
-        color: $text-secondary;
-
-        &.selected {
-            border-color: $clr-hilight;
-            color: $clr-hilight;
-        }
-    }
-
     .gs4-demo-badge-buttons {
         margin-top: 8px;
         display: flex;
