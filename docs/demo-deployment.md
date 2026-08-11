@@ -148,6 +148,10 @@ to `gs4-web-demo`. Two repository settings have to be in place:
 The workflow can also be started manually with *Actions -> Deploy demo to
 GitHub Pages -> Run workflow*.
 
+The service worker caches the app shell, and its cache name carries the deployed
+commit (`GITHUB_SHA`), so a deploy invalidates it: a returning visitor gets the
+new build after one reload instead of keeping the previously cached one.
+
 Expected URL structure for a project page:
 
 ```
