@@ -1,0 +1,11 @@
+name = "gs4-demo-assets"
+main = "worker.js"
+compatibility_date = "2026-08-11"
+
+# Deploy with:
+#   cd deploy/gs4-demo-cors-worker
+#   npx wrangler login
+#   npx wrangler deploy
+#
+# The deployed URL (https://gs4-demo-assets.<subdomain>.workers.dev/) is the
+# value that src/vpcc/gs4-demo-config.ts uses as DEFAULT_DEMO_ASSET_BASE_URL.

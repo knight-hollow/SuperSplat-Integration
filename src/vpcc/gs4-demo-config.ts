@@ -30,9 +30,12 @@ type Gs4DemoSequence = {
     variants: Gs4DemoVariant[];
 };
 
-// GitHub Release assets are flat, so filenames are unique across sequences.
-const DEFAULT_DEMO_ASSET_BASE_URL =
-    'https://github.com/knight-hollow/SuperSplat-Integration/releases/download/demo-assets-v1';
+// The bitstreams live as assets of the `demo-assets-v1` GitHub Release, but a
+// release download redirects to a host that sends no `Access-Control-Allow-Origin`,
+// so a browser on another origin cannot read it. This base URL is the CORS relay
+// in `deploy/gs4-demo-cors-worker`, which streams those same release assets with
+// the headers a cross-origin fetch needs. Filenames are flat, as in the release.
+const DEFAULT_DEMO_ASSET_BASE_URL = 'https://gs4-demo-assets.knight-hollow.workers.dev';
 
 const gs4DemoSequences: Gs4DemoSequence[] = [
     {

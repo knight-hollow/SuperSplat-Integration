@@ -98,18 +98,52 @@ once as assets of a GitHub Release; Release assets are flat, which matches the
    which is exactly `DEFAULT_DEMO_ASSET_BASE_URL`. If you use a different owner,
    repository or tag, update that constant (or set `window.__gs4DemoAssetBaseUrl`).
 
-GitHub Release downloads are served with `Content-Length` and permissive CORS,
-so the byte-accurate progress bar works. Release assets have a 2 GB per-file
-limit, which all six files are below.
+Release assets have a 2 GB per-file limit, which all six files are below.
+
+### The release cannot be fetched directly by the browser
+
+A `github.com/.../releases/download/...` request answers `302` and redirects to
+`release-assets.githubusercontent.com`, which does **not** send
+`Access-Control-Allow-Origin`. The redirect target is therefore unreadable by a
+page on another origin, and a demo hosted on GitHub Pages fails with
+`MissingAllowOriginHeader` / `TypeError: Failed to fetch`. Requesting the asset
+through `api.github.com/repos/.../releases/assets/<id>` does not help: that hop
+does send CORS headers, but the redirect target still does not, and a CORS
+request must pass the check on every response in the redirect chain.
+
+`deploy/gs4-demo-cors-worker` closes that gap. It is a Cloudflare Worker that
+relays exactly the six demo filenames from the release and adds the CORS headers,
+including `access-control-expose-headers` for `content-length` and
+`content-range`, so byte-accurate progress and range requests keep working. The
+release stays the only copy of the data.
+
+```powershell
+cd deploy/gs4-demo-cors-worker
+npx wrangler login
+npx wrangler deploy
+```
+
+The deployed URL is what `DEFAULT_DEMO_ASSET_BASE_URL` points at; for this
+repository it is `https://gs4-demo-assets.knight-hollow.workers.dev`. Any other
+host that serves the six filenames with CORS (object storage with a CORS policy,
+a dataset host, an institutional server) works the same way; only that constant
+changes.
+
+`GET /index.json` on the worker lists the relayed filenames, which is also what
+the local asset server exposes, so the same readiness check works for both.
 
 ## GitHub Pages
 
-`.github/workflows/pages.yml` builds the app and publishes `dist`. It is
-prepared but inert until:
+`.github/workflows/pages.yml` builds the app and publishes `dist` on every push
+to `gs4-web-demo`. Two repository settings have to be in place:
 
-1. the branch it watches (`webcodec-based-decoder-integration`) is pushed, and
-2. repository *Settings -> Pages -> Build and deployment -> Source* is set to
-   **GitHub Actions**.
+1. *Settings -> Pages -> Build and deployment -> Source* set to **GitHub
+   Actions**, and
+2. the `github-pages` environment must allow deployments from `gs4-web-demo`
+   (*Settings -> Environments -> github-pages -> Deployment branches*). Enabling
+   Pages seeds that list with the default branch only, so a deploy from any other
+   branch is rejected with "Branch ... is not allowed to deploy to github-pages
+   due to environment protection rules".
 
 The workflow can also be started manually with *Actions -> Deploy demo to
 GitHub Pages -> Run workflow*.
