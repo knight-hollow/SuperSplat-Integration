@@ -35,6 +35,10 @@ const chromePath = process.env.GS4_SEQ_CTRL_BROWSER_PATH || "C:\\Program Files\\
 
 const basePath = process.env.GS4_DEMO_BASE_PATH || "/SuperSplat-Integration/";
 const skipBuild = process.env.GS4_DEMO_SKIP_BUILD === "1";
+// Point the runner at an already deployed site (GitHub Pages) instead of a local
+// build: no build, no local servers, no `?gs4DemoAssetBase=` override, so the
+// default production asset base is exercised exactly as a visitor sees it.
+const deployedSiteUrl = process.env.GS4_DEMO_SITE_URL || null;
 const loadTimeoutMs = Number(process.env.GS4_DEMO_LOAD_TIMEOUT_MS || 1800000);
 const frameTimeoutMs = Number(process.env.GS4_DEMO_FRAME_TIMEOUT_MS || 900000);
 
@@ -199,9 +203,9 @@ const framePlan = (frameCount) => {
 
 async function main() {
   if (!existsSync(chromePath)) throw new Error(`Chrome executable not found: ${chromePath}`);
-  if (!existsSync(assetDir)) throw new Error(`demo asset directory not found: ${assetDir}`);
+  if (!deployedSiteUrl && !existsSync(assetDir)) throw new Error(`demo asset directory not found: ${assetDir}`);
 
-  if (!skipBuild) {
+  if (!skipBuild && !deployedSiteUrl) {
     console.log(`[runner] building with BASE_HREF=${basePath}`);
     execSync("npm.cmd run build", {
       cwd: supersplatRoot,
@@ -209,34 +213,51 @@ async function main() {
       env: { ...process.env, BASE_HREF: basePath }
     });
   }
-  if (!existsSync(distDir)) throw new Error(`dist not found: ${distDir}`);
+  if (!deployedSiteUrl && !existsSync(distDir)) throw new Error(`dist not found: ${distDir}`);
 
   await mkdir(artifactDir, { recursive: true });
 
-  const distPort = await freePort();
-  const assetPort = await freePort();
   const cdpPort = await freePort();
   const profileDir = path.join(workspaceRoot, `.tmp_supersplat_gs4_demo_chrome_${process.pid}`);
 
-  const distServer = spawn(process.execPath, [
-    path.join(supersplatRoot, "scripts", "serve-dist.mjs"),
-    "--base", basePath,
-    "--port", String(distPort)
-  ], { stdio: "inherit", windowsHide: true });
+  let distServer = null;
+  let assetServer = null;
+  let siteOrigin;
+  let assetOrigin;
+  let pageUrl;
+  let sitePath;
 
-  const assetServerArgs = [
-    path.join(supersplatRoot, "scripts", "serve-demo-assets.mjs"),
-    "--dir", assetDir,
-    "--port", String(assetPort)
-  ];
-  if (plyFile) {
-    assetServerArgs.push("--dir", path.dirname(plyFile));
+  if (deployedSiteUrl) {
+    const parsed = new URL(deployedSiteUrl);
+    siteOrigin = parsed.origin;
+    sitePath = parsed.pathname;
+    assetOrigin = "(release assets)";
+    pageUrl = deployedSiteUrl;
+  } else {
+    const distPort = await freePort();
+    const assetPort = await freePort();
+
+    distServer = spawn(process.execPath, [
+      path.join(supersplatRoot, "scripts", "serve-dist.mjs"),
+      "--base", basePath,
+      "--port", String(distPort)
+    ], { stdio: "inherit", windowsHide: true });
+
+    const assetServerArgs = [
+      path.join(supersplatRoot, "scripts", "serve-demo-assets.mjs"),
+      "--dir", assetDir,
+      "--port", String(assetPort)
+    ];
+    if (plyFile) {
+      assetServerArgs.push("--dir", path.dirname(plyFile));
+    }
+    assetServer = spawn(process.execPath, assetServerArgs, { stdio: "inherit", windowsHide: true });
+
+    siteOrigin = `http://127.0.0.1:${distPort}`;
+    sitePath = basePath;
+    assetOrigin = `http://127.0.0.1:${assetPort}`;
+    pageUrl = `${siteOrigin}${basePath}?gs4DemoAssetBase=${encodeURIComponent(`${assetOrigin}/`)}`;
   }
-  const assetServer = spawn(process.execPath, assetServerArgs, { stdio: "inherit", windowsHide: true });
-
-  const siteOrigin = `http://127.0.0.1:${distPort}`;
-  const assetOrigin = `http://127.0.0.1:${assetPort}`;
-  const pageUrl = `${siteOrigin}${basePath}?gs4DemoAssetBase=${encodeURIComponent(`${assetOrigin}/`)}`;
 
   let chrome;
   let chromeStderr = "";
@@ -244,8 +265,10 @@ async function main() {
   const results = [];
 
   try {
-    await waitForHttp(`${siteOrigin}${basePath}`, 20000, "dist server");
-    await waitForHttp(`${assetOrigin}/index.json`, 20000, "asset server");
+    await waitForHttp(`${siteOrigin}${sitePath}`, 60000, deployedSiteUrl ? "deployed site" : "dist server");
+    if (!deployedSiteUrl) {
+      await waitForHttp(`${assetOrigin}/index.json`, 20000, "asset server");
+    }
 
     chrome = spawn(chromePath, [
       "--headless=new",
@@ -258,7 +281,7 @@ async function main() {
       `--remote-debugging-port=${cdpPort}`,
       "--window-size=1280,800",
       "--new-window",
-      `${siteOrigin}${basePath}`
+      `${siteOrigin}${sitePath}`
     ], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
     chrome.stderr?.on("data", (chunk) => {
       chromeStderr += chunk.toString("utf8");
@@ -461,13 +484,13 @@ async function main() {
 
     const finalReport = {
       ok: results.length === variants.length && results.every((entry) => entry.ok) && httpErrors.length === 0,
-      mode: "gs4-demo-browser-runner",
+      mode: deployedSiteUrl ? "gs4-demo-deployed-site-runner" : "gs4-demo-browser-runner",
       pageUrl,
-      basePath,
+      basePath: sitePath,
       siteOrigin,
       assetOrigin,
-      assetDir,
-      distDir,
+      assetDir: deployedSiteUrl ? null : assetDir,
+      distDir: deployedSiteUrl ? null : distDir,
       overlayVisibleOnStartup: overlayVisible === true,
       selectorScreenshot,
       results,
@@ -498,8 +521,8 @@ async function main() {
   } finally {
     cdp?.socket?.close();
     chrome?.kill();
-    distServer.kill();
-    assetServer.kill();
+    distServer?.kill();
+    assetServer?.kill();
     await rm(profileDir, { recursive: true, force: true }).catch(() => {});
   }
 }
