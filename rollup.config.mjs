@@ -98,6 +98,20 @@ const application = {
     cache: false
 };
 
+// A cache-first service worker must be given a reason to replace its cache, so
+// each build gets an id: the deployed commit on CI, otherwise the build time.
+const SW_BUILD_ID = process.env.GITHUB_SHA || `local-${Date.now()}`;
+
+const swBuildId = () => ({
+    name: 'sw-build-id',
+    transform(code, id) {
+        if (!id.endsWith('sw.ts')) {
+            return null;
+        }
+        return { code: code.replace('__SW_BUILD_ID__', SW_BUILD_ID), map: null };
+    }
+});
+
 const serviceWorker = {
     input: 'src/sw.ts',
     output: {
@@ -106,6 +120,7 @@ const serviceWorker = {
         sourcemap: true
     },
     plugins: [
+        swBuildId(),
         resolve(),
         json(),
         typescript()

@@ -3,7 +3,13 @@ import { version as appVersion } from '../package.json';
 // export default null
 declare let self: ServiceWorkerGlobalScope;
 
-const cacheName = `superSplat-v${appVersion}`;
+// Replaced by rollup with the commit sha (CI) or a build timestamp. The app
+// version alone is not enough: two deployments of the same version would keep
+// serving the first cached bundle forever, because the fetch handler below is
+// cache-first and the cache is only dropped when this name changes.
+const buildId = '__SW_BUILD_ID__';
+
+const cacheName = `superSplat-v${appVersion}-${buildId}`;
 
 const cacheUrls = [
     './',
@@ -29,7 +35,7 @@ const cacheUrls = [
 ];
 
 self.addEventListener('install', (event) => {
-    console.log(`installing v${appVersion}`);
+    console.log(`installing v${appVersion} (${buildId})`);
 
     // create cache for current version
     event.waitUntil(
@@ -37,20 +43,22 @@ self.addEventListener('install', (event) => {
         .then((cache) => {
             cache.addAll(cacheUrls);
         })
+        // don't wait for every open tab to close before a new build takes over
+        .then(() => self.skipWaiting())
     );
 });
 
-self.addEventListener('activate', () => {
-    console.log(`activating v${appVersion}`);
+self.addEventListener('activate', (event) => {
+    console.log(`activating v${appVersion} (${buildId})`);
 
     // delete the old caches once this one is activated
-    caches.keys().then((names) => {
-        for (const name of names) {
-            if (name !== cacheName) {
-                caches.delete(name);
-            }
-        }
-    });
+    event.waitUntil(
+        caches.keys()
+        .then(names => Promise.all(
+            names.filter(name => name !== cacheName).map(name => caches.delete(name))
+        ))
+        .then(() => self.clients.claim())
+    );
 });
 
 self.addEventListener('fetch', (event) => {
